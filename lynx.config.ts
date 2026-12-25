@@ -18,6 +18,7 @@ const __dirname = path.dirname(__filename);
 const rootPath = process.cwd();
 export default defineConfig({
   server: {
+    host: "127.0.0.1",
     port: 5969,
   },
   resolve: {

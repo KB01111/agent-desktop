@@ -7,13 +7,14 @@
 import { defineConfig } from '@rsbuild/core';
 import { pluginLynxtron } from '@lynx-js/lynxtron-dev-plugins/rsbuild';
 /* WEB_SUPPORT_START */
-const rspeedyDevServer = 'http://localhost:5969';
+const rspeedyDevServer = 'http://127.0.0.1:5969';
 const webHostDevAssetPrefix = '/web-host/';
 /* WEB_SUPPORT_END */
 
 export default defineConfig({
   /* WEB_SUPPORT_START */
   server: {
+    host: "127.0.0.1",
     port: 8080,
     historyApiFallback: true,
     proxy: [

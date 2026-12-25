@@ -4,7 +4,7 @@ import { LYNX_BUNDLE_PATH } from './vendorPaths';
 import path from 'path';
 import { createHostController } from '../../shared/host-controller';
 
-const isDev = process.env.NODE_ENV === 'development';
+const isDev = !app.isPackaged && process.env.NODE_ENV === 'development';
 app.setName('Agent Desktop');
 app.setAppUserModelId('com.kb01111.agentdesktop');
 let mainWindow:LynxWindow|null=null;

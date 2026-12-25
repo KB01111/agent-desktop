@@ -11,7 +11,7 @@ export interface PaneState {
 }
 
 type PaneEvent =
-  | { visit: number; type: "loaded" | "slow" | "error" | "popup" }
+  | { visit: number; type: "loaded" | "slow" | "error" | "popup" | "reloading" }
   | { visit: number; type: "location"; origin: string | null }
   | { visit: number; type: "external"; state: ExternalState };
 
@@ -31,6 +31,7 @@ export function updatePane(state: PaneState, event: PaneEvent): PaneState {
   if (state.visit !== event.visit) return state;
   switch (event.type) {
     case "loaded": return { ...state, phase: "loaded" };
+    case "reloading": return { ...state, phase: "loading", popupRequested: false };
     case "error": return { ...state, phase: "error" };
     case "slow": return state.phase === "loading" ? { ...state, phase: "slow" } : state;
     case "location": return { ...state, origin: event.origin, observed: true };

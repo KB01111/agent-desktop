@@ -1,0 +1,112 @@
+name: Verify desktop
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-package:
+    name: Windows x64 tests and package
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Portable tests
+        run: npm test
+      - name: Type checks
+        run: npm run typecheck
+      - name: Build and package without publishing
+        run: npm run pack
+      - name: Inspect staged native package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'dist/win-unpacked'
+          $required = @("$root/Agent Desktop.exe", "$root/resources/app.asar")
+          foreach ($path in $required) {
+            if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+              throw "Missing or empty staged file: $path"
+            }
+          }
+          node -e "const files = require('@electron/asar').listPackage('dist/win-unpacked/resources/app.asar').map(name => name.replace(/\\/g, '/')); for (const required of ['/main.js', '/preload.js', '/package.json', '/main.lynx.bundle']) { if (!files.includes(required)) throw Error('App archive missing ' + required); }"
+          if ($LASTEXITCODE -ne 0) { throw 'Application archive inspection failed' }
+          # Representative files from @lynx-js/cef-webview@0.0.35 lynx.lib.json.
+          foreach ($name in @('cef_extension.node', 'cef_subprocess.exe', 'libcef.dll', 'resources.pak', 'icudtl.dat')) {
+            $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter $name)
+            if ($files.Count -lt 1 -or !($files | Where-Object Length -gt 0)) {
+              throw "Packaged native CEF component missing or empty: $name"
+            }
+          }
+          $bundles = @(Get-ChildItem -LiteralPath 'dist/desktop' -Recurse -File -Filter '*.lynx.bundle')
+          if ($bundles.Count -lt 1 -or !($bundles | Where-Object Length -gt 0)) {
+            throw 'Compiled Lynx bundle missing or empty'
+          }
+          $installers = @(Get-ChildItem -LiteralPath 'dist' -File -Filter '*Setup.exe')
+          if ($installers.Count -ne 1 -or $installers[0].Length -eq 0) {
+            throw 'Expected exactly one nonempty Windows NSIS installer'
+          }
+          $hash = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installers[0].Name)" | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
+          "Commit: $(git rev-parse HEAD)" >> $env:GITHUB_STEP_SUMMARY
+          'Windows tests, typecheck, package construction and staged file inspection: PASS.' >> $env:GITHUB_STEP_SUMMARY
+          'Native window/CEF launch and provider account acceptance: BLOCKED (not exercised by this workflow).' >> $env:GITHUB_STEP_SUMMARY
+          "Installer SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+      - name: Save development installer
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: agent-desktop-windows-x64-${{ github.sha }}
+          path: |
+            dist/*Setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  browser-preview:
+    name: Lynx for Web browser preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install locked dependencies (portable preview only)
+        run: npm ci --ignore-scripts
+      - name: Build actual Lynx for Web shell
+        run: npm run build:web
+      - name: Install Chromium for local fixture tests
+        run: npx playwright install --with-deps chromium
+      - name: Real browser interactions and screenshots
+        run: npm run test:browser
+      - name: Save synthetic preview screenshots
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: agent-desktop-browser-preview-${{ github.sha }}
+          path: test-results/browser/*.png
+          if-no-files-found: error
+          retention-days: 7
