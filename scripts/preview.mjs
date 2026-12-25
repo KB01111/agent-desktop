@@ -12,6 +12,7 @@ createServer((req,res)=>{
     const file=resolve(root,'.'+(path==='/'?'/index.html':path));
     if(!file.startsWith(root+sep)||!statSync(file).isFile()){res.writeHead(404);res.end();return}
     res.writeHead(200,{'Content-Type':types[extname(file)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-    if(req.method==='HEAD')res.end();else createReadStream(file).pipe(res);
+    if(req.method==='HEAD')res.end();
+    else createReadStream(file).on('error',()=>res.destroy()).pipe(res);
   }catch{res.writeHead(404);res.end();}
 }).listen(port,'127.0.0.1',()=>console.log(`Agent Desktop UI preview: http://127.0.0.1:${port}`));
