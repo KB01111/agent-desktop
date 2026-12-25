@@ -13,6 +13,8 @@ import { Action, ProviderRow, ProviderMark, Launchpad, ThemeContext } from './Sh
 import './App.css';
 
 type ConfigId = 'buzz' | 'custom';
+type ConfigSeed = { id: ConfigId; name: string; url: string; revision: number };
+const configInputId = (field: 'name' | 'url', seed: ConfigSeed) => `config-${field}-${seed.id}-${seed.revision}`;
 type Theme = 'dark' | 'light';
 function eventDetail(event: unknown, key: string): unknown {
   if (!event || typeof event !== 'object') return undefined;
@@ -33,7 +35,10 @@ export function App() {
   const [configUrl, setConfigUrl] = useState('');
   const [configNotice, setConfigNotice] = useState('');
   const configDrafts=useRef(new Map<ConfigId,{name:string;url:string}>());
-  const [configSeed,setConfigSeed]=useState({name:"",url:"",revision:0});
+  const [configSeed,setConfigSeed]=useState<ConfigSeed>({id:'buzz',name:'',url:'',revision:0});
+  const configSeedRef=useRef(configSeed);
+  const [configReadyRevision,setConfigReadyRevision]=useState<number|null>(null);
+  const configReadyRef=useRef<number|null>(null);
   const [pane, setPane] = useState<PaneState>(() => initialPane('chatgpt', 1));
   const nextVisit = useRef(1);
   const alive = useRef(true);
@@ -46,6 +51,22 @@ export function App() {
   const cefReady = workspace?.cefReady === true && !preview;
   const canOpen = workspace !== null && !preview;
   const customProviders = providers.filter(p => p.id === 'buzz' || p.id === 'custom');
+  const configReady=configReadyRevision===configSeed.revision;
+
+  function isCurrentSeed(seed: ConfigSeed) {
+    return configSeedRef.current.id===seed.id && configSeedRef.current.revision===seed.revision;
+  }
+  function invalidateConfigSeed() {
+    configSeedRef.current={...configSeedRef.current,revision:configSeedRef.current.revision+1};
+    configReadyRef.current=null;
+  }
+  function prepareConfig(id: ConfigId,name: string,url: string) {
+    const seed={id,name,url,revision:configSeedRef.current.revision+1};
+    configSeedRef.current=seed;
+    configReadyRef.current=null;
+    setConfigReadyRevision(null);
+    setConfigSeed(seed);
+  }
 
   function replacePane(id: ProviderId) {
     nextVisit.current += 1;
@@ -54,6 +75,7 @@ export function App() {
   function selectProvider(id: ProviderId) {
     if (settings && hostBusyRef.current) return;
     if (!settings && pane.providerId === id) return;
+    if(settings) invalidateConfigSeed();
     setSettings(false);
     replacePane(id);
   }
@@ -98,12 +120,32 @@ export function App() {
   }, [cefReady, settings, pane.visit, pane.phase]);
 
   useEffect(()=>{
-    if(!settings)return;
+    if(!settings||!isCurrentSeed(configSeed))return;
     const seed=configSeed;
-    // The Lynx input isn't a controlled HTML input. Use the native method
-    // when selecting/editing a configured entry, never on every keystroke.
-    lynx.createSelectorQuery().select('#config-name').invoke({method:'setValue',params:{value:seed.name}}).exec();
-    lynx.createSelectorQuery().select('#config-url').invoke({method:'setValue',params:{value:seed.url}}).exec();
+    // Lynx setValue is asynchronous and does not emit bindinput. Never address
+    // a later mount via a reused selector or enable editing before both seed
+    // writes finish, otherwise an older invocation can overwrite visible input.
+    let pending=2;
+    let settled=false;
+    const success=()=>{
+      if(!isCurrentSeed(seed)||settled)return;
+      if(--pending===0){
+        settled=true;
+        clearTimeout(timeout);
+        configReadyRef.current=seed.revision;
+        setConfigReadyRevision(seed.revision);
+      }
+    };
+    const fail=()=>{
+      if(!isCurrentSeed(seed)||settled)return;
+      settled=true;
+      clearTimeout(timeout);
+      setConfigNotice('Could not prepare this form. Reset draft to retry.');
+    };
+    const timeout=setTimeout(fail,8000);
+    lynx.createSelectorQuery().select(`#${configInputId('name',seed)}`).invoke({method:'setValue',params:{value:seed.name},success,fail}).exec();
+    lynx.createSelectorQuery().select(`#${configInputId('url',seed)}`).invoke({method:'setValue',params:{value:seed.url},success,fail}).exec();
+    return ()=>{settled=true;clearTimeout(timeout);};
   },[settings,configSeed]);
 
   function selectConfig(id: ConfigId) {
@@ -114,7 +156,7 @@ export function App() {
     const url=draft?.url ?? entry?.url ?? '';
     setConfigName(name);
     setConfigUrl(url);
-    setConfigSeed(seed=>({name,url,revision:seed.revision+1}));
+    prepareConfig(id,name,url);
     setConfigNotice('');
   }
   function openSettings() {
@@ -124,17 +166,20 @@ export function App() {
   }
   function closeSettings() {
     if(hostBusyRef.current)return;
+    invalidateConfigSeed();
     setSettings(false);
     setConfigNotice('');
     replacePane(provider.id);
   }
 
-  function changeConfigName(value:string) {
-    configDrafts.current.set(configId,{name:value,url:configDrafts.current.get(configId)?.url ?? configUrl});
+  function changeConfigName(seed: ConfigSeed,value:string) {
+    if(!isCurrentSeed(seed)||configReadyRef.current!==seed.revision||hostBusyRef.current)return;
+    configDrafts.current.set(seed.id,{name:value,url:configDrafts.current.get(seed.id)?.url ?? seed.url});
     setConfigName(value);
   }
-  function changeConfigUrl(value:string) {
-    configDrafts.current.set(configId,{name:configDrafts.current.get(configId)?.name ?? configName,url:value});
+  function changeConfigUrl(seed: ConfigSeed,value:string) {
+    if(!isCurrentSeed(seed)||configReadyRef.current!==seed.revision||hostBusyRef.current)return;
+    configDrafts.current.set(seed.id,{name:configDrafts.current.get(seed.id)?.name ?? seed.name,url:value});
     setConfigUrl(value);
   }
   function resetConfig() {
@@ -143,7 +188,7 @@ export function App() {
   }
 
   async function saveConfig() {
-    if (hostBusyRef.current || !workspace) return;
+    if (hostBusyRef.current || !workspace || !isCurrentSeed(configSeed) || configReadyRef.current!==configSeed.revision) return;
     if (!createConfiguredProvider(configId, configName, configUrl)) {
       setConfigNotice('Enter a name and a valid HTTPS launch URL without credentials, query parameters, or fragments.');
       return;
@@ -161,6 +206,7 @@ export function App() {
         return;
       }
       configDrafts.current.delete(configId);
+      invalidateConfigSeed();
       setConfigName('');
       setConfigUrl('');
       setSettings(false);
@@ -195,7 +241,7 @@ export function App() {
         const name=id==='buzz'?'Buzz workspace':'';
         setConfigName(name);
         setConfigUrl('');
-        setConfigSeed(seed=>({name,url:"",revision:seed.revision+1}));
+        prepareConfig(id,name,'');
       }
       setConfigNotice('Provider shortcut removed from this session.');
     } catch {
@@ -312,12 +358,13 @@ export function App() {
                   </view>
                   <view className="form-panel">
                     <text className="field-label">Display name</text>
-                    <input id="config-name" key={`name-${configSeed.revision}`} className="config-input" default-value={configSeed.name} maxlength={64} disabled={hostBusy} placeholder="Agent or workspace name" accessibility-label="Display name" bindinput={event=>{const value=eventDetail(event,'value');if(typeof value==='string')changeConfigName(value);}}/>
+                    <input id={configInputId('name',configSeed)} key={configInputId('name',configSeed)} className="config-input" default-value={configSeed.name} maxlength={64} disabled={hostBusy||!configReady} placeholder="Agent or workspace name" accessibility-label="Display name" bindinput={event=>{const value=eventDetail(event,'value');if(typeof value==='string')changeConfigName(configSeed,value);}}/>
                     <text className="field-label">HTTPS launch URL</text>
-                    <input id="config-url" key={`url-${configSeed.revision}`} className="config-input" default-value={configSeed.url} maxlength={2048} disabled={hostBusy} placeholder="https://workspace.example.com/" accessibility-label="HTTPS launch URL" bindinput={event=>{const value=eventDetail(event,'value');if(typeof value==='string')changeConfigUrl(value);}}/>
+                    <input id={configInputId('url',configSeed)} key={configInputId('url',configSeed)} className="config-input" default-value={configSeed.url} maxlength={2048} disabled={hostBusy||!configReady} placeholder="https://workspace.example.com/" accessibility-label="HTTPS launch URL" bindinput={event=>{const value=eventDetail(event,'value');if(typeof value==='string')changeConfigUrl(configSeed,value);}}/>
                     <text className="field-hint">Use the ordinary app URL. Do not enter credentials, access tokens or authentication links.</text>
                     {configNotice&&<text className="form-notice">{configNotice}</text>}
-                    <view className="form-actions"><Action label={hostBusy?'Saving…':'Save & open'} primary disabled={hostBusy||!workspace} onPress={()=>void saveConfig()}/><Action label="Reset draft" disabled={hostBusy} onPress={resetConfig}/></view>
+                    {!configReady&&!configNotice&&<text className="field-hint">Preparing form…</text>}
+                    <view className="form-actions"><Action label={hostBusy?'Saving…':'Save & open'} primary disabled={hostBusy||!workspace||!configReady} onPress={()=>void saveConfig()}/><Action label="Reset draft" disabled={hostBusy} onPress={resetConfig}/></view>
                   </view>
                 </view>
                 <view className="settings-section">

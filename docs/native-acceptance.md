@@ -14,6 +14,40 @@ The desktop is a third-party wrapper around providers' own web interfaces. A rea
 
 Record each gate as PASS, FAIL, or BLOCKED, with commit SHA, OS/architecture, command and observed result. A skipped gate is BLOCKED, not PASS. A process merely alive, an HTML mockup, a successful npm build, or an external-browser link is not native webview evidence. Treat an absent/failing CI job or an untested native runtime as unverified. Run new verification after each change to the commit.
 
+## Windows package blocker (Lynxtron 0.0.35)
+
+The Windows package gate is **FAIL / blocked by the upstream Windows runtime**.
+The [Windows job for d51d093](https://github.com/KB01111/agent-desktop/actions/runs/51798149500/job/160154772607)
+passed all 15 policy/unit tests and type checking, built the Lynx/desktop
+bundles, then failed while applying the packaged security fuses:
+`Unable to locate a Lynxtron fuse wire in the target binary`.
+
+The official [Windows x64 0.0.35 release archive](https://github.com/lynx-family/lynxtron/releases/download/v0.0.35/lynxtron-v0.0.35-win32-x64.zip)
+was independently downloaded and matched the published SHA-256 digest
+`59931b3706732ac21c7ad54605b7f47637b9ce7a8a84f52dd2257d3ac691dc2f`.
+Its unmodified `lynxtron.dll` reproduces the same exception with the matching
+installed fuse reader (replace the example path with the extracted DLL):
+
+```js
+import { getCurrentFuses } from '@lynx-js/lynxtron/fuses';
+await getCurrentFuses({ binary: 'C:/path/to/extracted/lynxtron.dll' });
+```
+
+The upstream [0.0.35 fuse reader](https://github.com/lynx-family/lynxtron/blob/v0.0.35/src/packages/lynxtron/fuses.js)
+and [builder](https://github.com/lynx-family/lynxtron/blob/v0.0.35/src/packages/lynxtron-builder/fuses-packaging.js)
+require a valid version-1 fuse wire in the DLL and fail before writing if it
+is absent. The independently checked official Windows 0.0.34 release and
+0.0.35 devtool archives also lack the marker; neither is an established safe
+workaround. An optimized GCC build of the upstream fuse source elided its
+non-volatile wire in a local diagnostic, but the actual Windows compiler
+cause remains unverified.
+
+Keep the Windows package gate and fuse validation intact; do not distribute
+the incomplete unpacked output. Recheck a matching official patched
+runtime/builder/CEF version when released, run normal packaging, verify the
+resulting fuse policy and native dependencies before installed Windows
+acceptance. Portable builds and the browser preview remain separate evidence.
+
 ## Windows manual acceptance
 
 Use a disposable local browser/application test profile and normal, non-admin Windows account. Start from the built, exact commit; verify the unsigned development package before launching and keep OS/browser security protections enabled. Do not copy any existing browser profile or log credentials. Use only a real provider account which the operator is authorized to access, with synthetic chat text only. If sign-in is unavailable in CEF, use the normal external-browser flow instead; this does not connect the account to the wrapper.

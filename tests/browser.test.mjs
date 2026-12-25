@@ -135,17 +135,48 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     const fieldName = page.locator('input[placeholder="Agent or workspace name"]');
     const fieldUrl = page.locator('input[placeholder="https://workspace.example.com/"]');
     const save = page.locator('.form-actions .action').filter({hasText:'Save & open'});
+    // Tab clicks dispatch to the Lynx worker asynchronously. Wait for the
+    // selected form's own mounted, initialized controls, not generic old inputs.
+    const readyConfig=async (slot,name,url)=>{
+      await content(page.locator('.settings-tabs .selected-action'),slot==='buzz'?'Buzz workspace':'Custom agent');
+      const read=input=>input.evaluate(el=>({id:el.getRootNode().host.id,disabled:el.disabled,value:el.value}));
+      const deadline=Date.now()+8000;
+      let fields;
+      do {
+        fields=await Promise.all([read(fieldName),read(fieldUrl)]);
+        const nameRevision=fields[0].id.match(new RegExp(`^config-name-${slot}-(\\d+)$`))?.[1];
+        const urlRevision=fields[1].id.match(new RegExp(`^config-url-${slot}-(\\d+)$`))?.[1];
+        if(nameRevision&&nameRevision===urlRevision&&fields.every(f=>!f.disabled)&&fields[0].value===name&&fields[1].value===url) return;
+        await new Promise(ok=>setTimeout(ok,50));
+      } while(Date.now()<deadline);
+      assert.fail(`Config ${slot} did not become ready with expected draft: ${JSON.stringify(fields)}`);
+    };
+    await readyConfig('buzz','Buzz workspace','');
     await fieldName.fill('Synthetic Buzz');
     await fieldUrl.fill('https://workspace.example.test/?token=synthetic');
     // Unsaved input survives switching optional-destination tabs.
+    const oldNameId=await fieldName.evaluate(input=>input.getRootNode().host.id);
     await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
+    await readyConfig('custom','','');
+    // Model an already queued native selector invocation for the outgoing form.
+    // It may arrive after the new slot mounted; it must not address that slot.
+    await fieldName.evaluate((input, oldId)=>{
+      const host=input.getRootNode().host;
+      if(host.id===oldId) host.setValue({value:'Synthetic Buzz'});
+    },oldNameId);
+    assert.equal(await fieldName.inputValue(),'', 'stale outgoing selector must not overwrite the incoming slot');
     await fieldName.fill('Custom draft');
     await fieldUrl.fill('https://custom.example.test/');
     await page.locator('.settings-tabs .action').filter({hasText:'Buzz workspace'}).click();
-    const draftDeadline=Date.now()+4000;
-    while ((await fieldName.inputValue())!=='Synthetic Buzz' && Date.now()<draftDeadline) await new Promise(ok=>setTimeout(ok,50));
+    await readyConfig('buzz','Synthetic Buzz','https://workspace.example.test/?token=synthetic');
     assert.equal(await fieldName.inputValue(),'Synthetic Buzz');
     assert.equal(await fieldUrl.inputValue(),'https://workspace.example.test/?token=synthetic');
+    await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
+    await readyConfig('custom','Custom draft','https://custom.example.test/');
+    await page.locator('.form-actions .action').filter({hasText:'Reset draft'}).click();
+    await readyConfig('custom','','');
+    await page.locator('.settings-tabs .action').filter({hasText:'Buzz workspace'}).click();
+    await readyConfig('buzz','Synthetic Buzz','https://workspace.example.test/?token=synthetic');
     await save.click();
     await page.locator('.form-notice').waitFor({state:'visible'});
     assert.match(await page.locator('.form-notice').textContent(),/valid HTTPS|credentials|query/i);
@@ -159,6 +190,7 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     await page.locator('.configured-item').waitFor({state:'visible'});
     await screenshot(page,'workspace-settings');
     await page.locator('.configured-item .action').filter({hasText:'Edit'}).click();
+    await readyConfig('buzz','Synthetic Buzz','https://workspace.example.test/');
     await fieldName.fill('Renamed Buzz');
     await fieldUrl.fill('https://edited.example.test/');
     await save.click();
@@ -173,6 +205,7 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     // A user-chosen label may match a built-in, but provenance must remain visible.
     await page.locator('.manage-row').click();
     await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
+    await readyConfig('custom','','');
     await fieldName.fill('ChatGPT Dot');
     await fieldUrl.fill('https://custom.example.test/');
     await save.click();

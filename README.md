@@ -11,6 +11,13 @@ npm ci
 npm start
 ```
 
+**Current Windows package blocker:** the official 0.0.35 Windows runtime
+reproduces a missing security-fuse wire error. Do not distribute incomplete
+installer output or bypass the fuse gate. See the [verified blocker and
+supported recovery](docs/native-acceptance.md#windows-package-blocker-lynxtron-0035).
+The native dev command and the web preview are distinct from a verified
+installed Windows package.
+
 Run the checks and build a private development package:
 
 ```powershell
