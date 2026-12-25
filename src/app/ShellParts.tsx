@@ -90,7 +90,7 @@ export function ProviderRow({
       className={`provider-row ${selected ? 'selected-row' : ''} ${collapsed ? 'collapsed-row' : ''} ${disabled ? 'disabled-action' : ''}`}
       accessibility-element={true}
       accessibility-trait="button"
-      accessibility-label={`Open ${provider.name}${selected ? ', selected' : ''}${disabled?', unavailable':''}`}
+      accessibility-label={`Open ${provider.name}${provider.id==='buzz'||provider.id==='custom'?', user-configured shortcut':''}${selected ? ', selected' : ''}${disabled?', unavailable':''}`}
       bindtap={disabled?undefined:onPress}
       focusable={!disabled}
       bindkeydown={(event) => {
@@ -100,7 +100,7 @@ export function ProviderRow({
       <ProviderMark id={provider.id}/>
       {!collapsed && <view className="provider-copy">
         <text className="provider-name" accessibility-element={false}>{provider.name}</text>
-
+        {(provider.id==='buzz'||provider.id==='custom')&&<text className="provider-note" accessibility-element={false}>User-configured</text>}
       </view>}
       {selected && <view className="selection-mark" />}
     </view>

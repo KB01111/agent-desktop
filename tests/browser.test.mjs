@@ -153,6 +153,8 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     await fieldUrl.fill('https://workspace.example.test/');
     await save.click();
     await assertDestination('Synthetic Buzz','https://workspace.example.test');
+    assert.match(await page.locator('.origin-label').textContent(),/User-configured/);
+    assert.match(await page.locator('.provider-row').filter({hasText:'Synthetic Buzz'}).textContent(),/User-configured/);
     await page.locator('.manage-row').click();
     await page.locator('.configured-item').waitFor({state:'visible'});
     await screenshot(page,'workspace-settings');
@@ -168,6 +170,23 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     assert.equal(await page.locator('.provider-row').count(),3);
     await page.locator('.toolbar-actions .action').filter({hasText:'Back to provider'}).click();
     await assertDestination('ChatGPT Dot','https://chatgpt.com');
+    // A user-chosen label may match a built-in, but provenance must remain visible.
+    await page.locator('.manage-row').click();
+    await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
+    await fieldName.fill('ChatGPT Dot');
+    await fieldUrl.fill('https://custom.example.test/');
+    await save.click();
+    await assertDestination('ChatGPT Dot','https://custom.example.test');
+    assert.match(await page.locator('.origin-label').textContent(),/User-configured/);
+    const duplicateRows = page.locator('.provider-row').filter({hasText:'ChatGPT Dot'});
+    assert.equal(await duplicateRows.count(),2);
+    assert.equal(await duplicateRows.filter({hasText:'User-configured'}).count(),1);
+    await page.locator('.manage-row').click();
+    await page.locator('.configured-item .action').filter({hasText:'Remove shortcut'}).click();
+    await content(page.locator('.form-notice'),'Provider shortcut removed from this session.');
+    await page.locator('.toolbar-actions .action').filter({hasText:'Back to provider'}).click();
+    await assertDestination('ChatGPT Dot','https://chatgpt.com');
+    assert.doesNotMatch(await page.locator('.origin-label').textContent(),/User-configured/);
     assert.equal(new URL(page.url()).origin, origin);
     assert.deepEqual(outsideRequests, [], 'preview attempted a non-local request');
     assert.deepEqual(errors, [], 'uncaught browser errors');

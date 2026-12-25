@@ -267,7 +267,7 @@ export function App() {
             {customProviders.map(p=><ProviderRow key={p.id} provider={p} selected={!settings&&provider.id===p.id} collapsed={collapsed} disabled={settings&&hostBusy} onPress={()=>selectProvider(p.id)}/>)}
             <view className={`manage-row ${settings?'selected-row':''} ${collapsed?'collapsed-row':''}`} bindtap={openSettings} accessibility-element={true} accessibility-trait="button" accessibility-label="Manage agents; returning to provider reloads the page" focusable={true} bindkeydown={event=>{if(!event.repeat&&(event.key==='Enter'||event.key===' '))openSettings();}}>
               <view className="manage-icon"><text className="manage-plus">+</text></view>
-              {!collapsed&&<view className="provider-copy"><text className="provider-name">Manage agents</text><text className="provider-note">Add a destination</text></view>}
+              {!collapsed&&<view className="provider-copy"><text className="provider-name">Manage agents</text><text className="provider-note">{cefReady?'Page reloads on return':'Add a destination'}</text></view>}
               {settings&&<view className="selection-mark"/>}
             </view>
           </view>
@@ -294,8 +294,8 @@ export function App() {
               </view>
             </view>
             {!settings&&<view className="origin-row">
-              <text className="origin-label">{displayedOrigin.label}</text>
-              <text className="origin-value" accessibility-label={`${displayedOrigin.label}: ${displayedOrigin.value}`}>{displayedOrigin.value}</text>
+              <text className="origin-label">{(provider.id==='buzz'||provider.id==='custom')?'User-configured · ':''}{displayedOrigin.label}</text>
+              <text className="origin-value" accessibility-label={`${(provider.id==='buzz'||provider.id==='custom')?'User-configured · ':''}${displayedOrigin.label}: ${displayedOrigin.value}`}>{displayedOrigin.value}</text>
             </view>}
           </view>
 
