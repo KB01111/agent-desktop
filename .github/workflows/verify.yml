@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-verify-${{ github.workflow }}-${{ github.ref }}
+  group: desktop-verify-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.sha || 'rolling' }}
   cancel-in-progress: true
 
 jobs:
@@ -66,7 +66,10 @@ jobs:
           }
           $hash = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($installers[0].Name)" | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
-          "Commit: $(git rev-parse HEAD)" >> $env:GITHUB_STEP_SUMMARY
+          $commit = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) { throw 'Checked-out commit does not match workflow' }
+          $commit | Set-Content -LiteralPath 'dist/SOURCE_COMMIT.txt' -Encoding ascii
+          "Commit: $commit" >> $env:GITHUB_STEP_SUMMARY
           'Windows tests, typecheck, package construction and staged file inspection: PASS.' >> $env:GITHUB_STEP_SUMMARY
           'Native window/CEF launch and provider account acceptance: BLOCKED (not exercised by this workflow).' >> $env:GITHUB_STEP_SUMMARY
           "Installer SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
@@ -77,6 +80,7 @@ jobs:
           path: |
             dist/*Setup.exe
             dist/SHA256SUMS.txt
+            dist/SOURCE_COMMIT.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -95,6 +99,8 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Preview publishing policy tests (no GitHub writes)
+        run: python3 -m unittest discover -s tests -p test_publish_preview.py
       - name: Install locked dependencies (portable preview only)
         run: npm ci --ignore-scripts
       - name: Build actual Lynx for Web shell
@@ -110,3 +116,30 @@ jobs:
           path: test-results/browser/*.png
           if-no-files-found: error
           retention-days: 7
+
+  publish-preview:
+    name: Publish verified Windows Preview
+    needs: [windows-package, browser-preview]
+    if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'KB01111/agent-desktop' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download exact-run Windows installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "agent-desktop-windows-x64-$GITHUB_SHA" --dir release-artifacts
+      - name: Validate artifact and publish Preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_preview.py release-artifacts
