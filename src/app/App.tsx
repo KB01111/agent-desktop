@@ -31,8 +31,6 @@ export function App() {
   const [theme, setTheme] = useState<Theme>('dark');
   const [settings, setSettings] = useState(false);
   const [configId, setConfigId] = useState<ConfigId>('buzz');
-  const [configName, setConfigName] = useState('');
-  const [configUrl, setConfigUrl] = useState('');
   const [configNotice, setConfigNotice] = useState('');
   const configDrafts=useRef(new Map<ConfigId,{name:string;url:string}>());
   const [configSeed,setConfigSeed]=useState<ConfigSeed>({id:'buzz',name:'',url:'',revision:0});
@@ -75,9 +73,13 @@ export function App() {
   function selectProvider(id: ProviderId) {
     if (settings && hostBusyRef.current) return;
     if (!settings && pane.providerId === id) return;
-    if(settings) invalidateConfigSeed();
-    setSettings(false);
-    replacePane(id);
+    const navigate=()=>{
+      if(settings) invalidateConfigSeed();
+      setSettings(false);
+      replacePane(id);
+    };
+    if(settings) void captureBeforeLeaving(navigate);
+    else navigate();
   }
 
   async function loadHost() {
@@ -148,71 +150,129 @@ export function App() {
     return ()=>{settled=true;clearTimeout(timeout);};
   },[settings,configSeed]);
 
-  function selectConfig(id: ConfigId) {
+  function seedConfig(id: ConfigId) {
     const entry = providers.find(p => p.id === id);
     const draft=configDrafts.current.get(id);
     setConfigId(id);
     const name=draft?.name ?? entry?.name ?? (id==='buzz'?'Buzz workspace':'');
     const url=draft?.url ?? entry?.url ?? '';
-    setConfigName(name);
-    setConfigUrl(url);
     prepareConfig(id,name,url);
     setConfigNotice('');
+  }
+  /** Snapshot the actual mounted controls, not asynchronously delivered input events. */
+  function readConfigForm(seed: ConfigSeed): Promise<{name:string;url:string}> {
+    return new Promise((resolve,reject)=>{
+      let settled=false;
+      const values: Partial<{name:string;url:string}>={};
+      const fail=()=>{
+        if(settled)return;
+        settled=true;
+        clearTimeout(timeout);
+        reject(new Error('Could not read configuration form'));
+      };
+      const timeout=setTimeout(fail,8000);
+      const read=(field:'name'|'url')=>{
+        lynx.createSelectorQuery().select(`#${configInputId(field,seed)}`).invoke({
+          method:'getValue',
+          success:(data:unknown)=>{
+            if(settled)return;
+            if(!alive.current||!isCurrentSeed(seed)||typeof data!=='object'||data===null||
+               typeof (data as {value?:unknown}).value!=='string'){fail();return;}
+            values[field]=(data as {value:string}).value;
+            if(values.name!==undefined&&values.url!==undefined){
+              settled=true;clearTimeout(timeout);resolve({name:values.name,url:values.url});
+            }
+          },fail,
+        }).exec();
+      };
+      try{read('name');read('url');}catch{fail();}
+    });
+  }
+
+  // Capture before changing the mounted slot or leaving settings, even if a
+  // bindinput event is still in flight. Failed reads leave the current form open.
+  async function captureBeforeLeaving(next:()=>void) {
+    if(hostBusyRef.current||!isCurrentSeed(configSeed))return;
+    const seed=configSeed;
+    if(configReadyRef.current!==seed.revision){next();return;}
+    const generation=++hostGeneration.current;
+    hostBusyRef.current=true;
+    setHostBusy(true);
+    try{
+      const values=await readConfigForm(seed);
+      if(!alive.current||generation!==hostGeneration.current||!isCurrentSeed(seed))return;
+      configDrafts.current.set(seed.id,values);
+      next();
+    }catch{
+      if(alive.current&&generation===hostGeneration.current&&isCurrentSeed(seed))
+        setConfigNotice('Could not read this form. Your edits are still here. Try again.');
+    }finally{
+      if(alive.current&&generation===hostGeneration.current){hostBusyRef.current=false;setHostBusy(false);}
+    }
+  }
+  function selectConfig(id: ConfigId) {
+    if(hostBusyRef.current||!isCurrentSeed(configSeed))return;
+    // Re-selecting the same slot must never replace a mounted or preparing form;
+    // Reset draft is the explicit retry/discard action.
+    if(configSeed.id===id)return;
+    void captureBeforeLeaving(()=>seedConfig(id));
   }
   function openSettings() {
     if (settings) return;
     setSettings(true);
-    selectConfig('buzz');
+    seedConfig('buzz');
   }
   function closeSettings() {
-    if(hostBusyRef.current)return;
-    invalidateConfigSeed();
-    setSettings(false);
-    setConfigNotice('');
-    replacePane(provider.id);
+    void captureBeforeLeaving(()=>{
+      invalidateConfigSeed();
+      setSettings(false);
+      setConfigNotice('');
+      replacePane(provider.id);
+    });
   }
 
   function changeConfigName(seed: ConfigSeed,value:string) {
     if(!isCurrentSeed(seed)||configReadyRef.current!==seed.revision||hostBusyRef.current)return;
     configDrafts.current.set(seed.id,{name:value,url:configDrafts.current.get(seed.id)?.url ?? seed.url});
-    setConfigName(value);
   }
   function changeConfigUrl(seed: ConfigSeed,value:string) {
     if(!isCurrentSeed(seed)||configReadyRef.current!==seed.revision||hostBusyRef.current)return;
     configDrafts.current.set(seed.id,{name:configDrafts.current.get(seed.id)?.name ?? seed.name,url:value});
-    setConfigUrl(value);
   }
   function resetConfig() {
-    configDrafts.current.delete(configId);
-    selectConfig(configId);
+    if(hostBusyRef.current||!isCurrentSeed(configSeed))return;
+    configDrafts.current.delete(configSeed.id);
+    seedConfig(configSeed.id);
   }
 
   async function saveConfig() {
     if (hostBusyRef.current || !workspace || !isCurrentSeed(configSeed) || configReadyRef.current!==configSeed.revision) return;
-    if (!createConfiguredProvider(configId, configName, configUrl)) {
-      setConfigNotice('Enter a name and a valid HTTPS launch URL without credentials, query parameters, or fragments.');
-      return;
-    }
+    const seed=configSeed;
     const generation = ++hostGeneration.current;
     hostBusyRef.current = true;
     setHostBusy(true);
     setConfigNotice('');
     try {
-      const result = await configureProvider({ id: configId, name: configName, url: configUrl });
-      if (!alive.current || generation !== hostGeneration.current) return;
+      const values=await readConfigForm(seed);
+      if(!alive.current||generation!==hostGeneration.current||!isCurrentSeed(seed))return;
+      configDrafts.current.set(seed.id,values);
+      if(!createConfiguredProvider(seed.id,values.name,values.url)){
+        setConfigNotice('Enter a name and a valid HTTPS launch URL without credentials, query parameters, or fragments.');
+        return;
+      }
+      const result = await configureProvider({ id: seed.id, name: values.name, url: values.url });
+      if (!alive.current || generation !== hostGeneration.current || !isCurrentSeed(seed)) return;
       setWorkspace(result);
-      if (result.error || !result.providers.some(p => p.id === configId)) {
+      if (result.error || !result.providers.some(p => p.id === seed.id)) {
         setConfigNotice('The host did not accept this configuration. Check the destination and try again.');
         return;
       }
-      configDrafts.current.delete(configId);
+      configDrafts.current.delete(seed.id);
       invalidateConfigSeed();
-      setConfigName('');
-      setConfigUrl('');
       setSettings(false);
-      replacePane(configId);
+      replacePane(seed.id);
     } catch {
-      if (alive.current && generation === hostGeneration.current) setConfigNotice('Could not save this configuration. Your draft is still here.');
+      if (alive.current && generation === hostGeneration.current && isCurrentSeed(seed)) setConfigNotice('Could not read or save this configuration. Your edits are still here. Try again.');
     } finally {
       if (alive.current && generation === hostGeneration.current) {
         hostBusyRef.current = false;
@@ -239,8 +299,6 @@ export function App() {
       configDrafts.current.delete(id);
       if (configId === id) {
         const name=id==='buzz'?'Buzz workspace':'';
-        setConfigName(name);
-        setConfigUrl('');
         prepareConfig(id,name,'');
       }
       setConfigNotice('Provider shortcut removed from this session.');

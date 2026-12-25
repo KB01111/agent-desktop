@@ -78,6 +78,10 @@
 .primary-action .action-label,.primary-action .action-glyph{color:var(--on-focus);}
 .primary-action:hover{background-color:var(--focus);}
 .selected-action{background-color:var(--selected);border-color:var(--focus);}
+/* Focus must remain distinct from selected and primary action fills. */
+.primary-action:focus{border-color:var(--on-focus);}
+.selected-action:focus{border-color:var(--text);}
+.sidebar-footer .action:focus{border-color:var(--focus);}
 .disabled-action{opacity:.52;cursor:default;}
 .main-pane{flex:1;min-width:0;height:100%;min-height:0;display:flex;flex-direction:column;background-color:var(--canvas);}
 .toolbar{padding:10px 24px 12px;border-bottom-width:1px;border-bottom-color:var(--line);display:flex;flex-direction:column;}

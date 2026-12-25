@@ -165,14 +165,24 @@ test('real web preview switches destinations, theme and sidebar without pretendi
       if(host.id===oldId) host.setValue({value:'Synthetic Buzz'});
     },oldNameId);
     assert.equal(await fieldName.inputValue(),'', 'stale outgoing selector must not overwrite the incoming slot');
-    await fieldName.fill('Custom draft');
-    await fieldUrl.fill('https://custom.example.test/');
+    await fieldName.fill('Custom older draft');
+    await fieldUrl.fill('https://older.example.test/');
+    // Visible values can still be ahead of the worker input events on a tab switch.
+    await fieldName.evaluate(input=>input.getRootNode().host.setValue({value:'Custom draft'}));
+    await fieldUrl.evaluate(input=>input.getRootNode().host.setValue({value:'https://custom.example.test/'}));
     await page.locator('.settings-tabs .action').filter({hasText:'Buzz workspace'}).click();
     await readyConfig('buzz','Synthetic Buzz','https://workspace.example.test/?token=synthetic');
     assert.equal(await fieldName.inputValue(),'Synthetic Buzz');
     assert.equal(await fieldUrl.inputValue(),'https://workspace.example.test/?token=synthetic');
     await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
     await readyConfig('custom','Custom draft','https://custom.example.test/');
+    await fieldName.evaluate(input=>input.getRootNode().host.setValue({value:'Custom draft after leave'}));
+    await page.locator('.toolbar-actions .action').filter({hasText:'Back to provider'}).click();
+    await assertDestination('ChatGPT Dot','https://chatgpt.com');
+    await page.locator('.manage-row').click();
+    await readyConfig('buzz','Synthetic Buzz','https://workspace.example.test/?token=synthetic');
+    await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
+    await readyConfig('custom','Custom draft after leave','https://custom.example.test/');
     await page.locator('.form-actions .action').filter({hasText:'Reset draft'}).click();
     await readyConfig('custom','','');
     await page.locator('.settings-tabs .action').filter({hasText:'Buzz workspace'}).click();
@@ -189,10 +199,29 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     await page.locator('.manage-row').click();
     await page.locator('.configured-item').waitFor({state:'visible'});
     await screenshot(page,'workspace-settings');
+    await readyConfig('buzz','Synthetic Buzz','https://workspace.example.test/');
+    const editMountId=await fieldName.evaluate(input=>input.getRootNode().host.id);
     await page.locator('.configured-item .action').filter({hasText:'Edit'}).click();
     await readyConfig('buzz','Synthetic Buzz','https://workspace.example.test/');
-    await fieldName.fill('Renamed Buzz');
-    await fieldUrl.fill('https://edited.example.test/');
+    assert.equal(await fieldName.evaluate(input=>input.getRootNode().host.id),editMountId,
+      'editing the already selected slot must not remount an identical form');
+    // Model a native text edit whose bindinput delivery is delayed behind Save.
+    // setValue changes the actual x-input contents without emitting bindinput.
+    await fieldName.evaluate(input=>input.getRootNode().host.setValue({value:'Renamed Buzz'}));
+    await fieldUrl.evaluate(input=>input.getRootNode().host.setValue({value:'https://edited.example.test/'}));
+    assert.equal(await fieldName.inputValue(),'Renamed Buzz');
+    assert.equal(await fieldUrl.inputValue(),'https://edited.example.test/');
+    // If native readback does not provide both strings, fail closed. No old
+    // cached draft may be submitted and the live text stays available to retry.
+    await fieldUrl.evaluate(input=>{input.getRootNode().host.getValue=()=>({});});
+    await save.click();
+    await content(page.locator('.form-notice'),'Could not read or save this configuration. Your edits are still here. Try again.');
+    await content(page.locator('.toolbar-title'),'Manage agents');
+    assert.match(await page.locator('.configured-item').textContent(),/Synthetic Buzz/);
+    assert.equal(await fieldName.inputValue(),'Renamed Buzz');
+    assert.equal(await fieldUrl.inputValue(),'https://edited.example.test/');
+    await fieldUrl.evaluate(input=>{delete input.getRootNode().host.getValue;});
+    await readyConfig('buzz','Renamed Buzz','https://edited.example.test/');
     await save.click();
     await assertDestination('Renamed Buzz','https://edited.example.test');
     await page.locator('.manage-row').click();
