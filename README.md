@@ -38,15 +38,11 @@ npm run test:browser
 
 The browser test denies external requests and writes screenshots under `test-results/browser/`. It exercises mouse-based shell interaction only, openly reports that native WebView is unavailable, and cannot establish native CEF or live account support. The current Lynx for Web preview does not expose reliable Tab focus or semantic controls; native Windows keyboard/screen-reader acceptance remains unverified. See [native acceptance](docs/native-acceptance.md) for installed Windows verification.
 
-## UI screenshots (actual Lynx for Web preview)
+## Redesigned UI gallery
 
-These are screenshots of the shared ReactLynx UI rendered in Chromium, not
-native CEF or live authenticated providers:
-
-- [Dark workspace](docs/screenshots/desktop-dark.png)
-- [Light workspace](docs/screenshots/desktop-light.png)
-- [Compact sidebar](docs/screenshots/compact-dark.png)
-- [Optional workspace settings](docs/screenshots/workspace-settings.png)
+See the [before/after gallery](docs/screenshots/README.md) for the refined
+workspace, light/dark themes, compact sidebar and structured settings. These
+screenshots are from the actual shared ReactLynx UI in Chromium.
 
 ## Providers and sign-in
 

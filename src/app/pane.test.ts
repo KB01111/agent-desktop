@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialPane, updatePane, paneStatus } from "./pane.ts";
+import { initialPane, updatePane, paneStatus, displayOrigin } from "./pane.ts";
 test("load completion is not a sign-in or connection guarantee",()=>{
   const state=updatePane(initialPane("chatgpt",1),{visit:1,type:"loaded"});
   assert.equal(state.phase,"loaded");
@@ -31,4 +31,28 @@ test("load errors and popup requests are presented as local observations, not fa
   const popup=updatePane(state,{visit:1,type:"popup"});
   assert.equal(popup.popupRequested,true);
   assert.equal(popup.external,"idle");
+});
+
+test("unknown observed origins never fall back to the trusted launch origin",()=>{
+  const state=updatePane(initialPane("chatgpt",1),{visit:1,type:"location",origin:null});
+  assert.deepEqual(displayOrigin(state,"https://chatgpt.com"),{label:"Observed origin",value:"Unavailable"});
+  assert.deepEqual(displayOrigin(initialPane("chatgpt",2),"https://chatgpt.com"),{label:"Launch origin",value:"https://chatgpt.com"});
+});
+test("load errors retain the off-origin or unknown-origin warning",()=>{
+  const state=updatePane(initialPane("chatgpt",1),{visit:1,type:"location",origin:"https://different.example"});
+  const errored=updatePane(state,{visit:1,type:"error"});
+  assert.equal(paneStatus(errored,"https://chatgpt.com").tone,"warning");
+  assert.match(paneStatus(errored,"https://chatgpt.com").detail,/load error/i);
+  const unknown=updatePane(errored,{visit:1,type:"location",origin:null});
+  assert.match(paneStatus(unknown,"https://chatgpt.com").detail,/load error/i);
+  assert.match(paneStatus(unknown,"https://chatgpt.com").title,/unverified/i);
+});
+test("local notices are dismissible without clearing persistent origin state",()=>{
+  const state=updatePane(initialPane("muse",1),{visit:1,type:"location",origin:"https://different.example"});
+  const popup=updatePane(state,{visit:1,type:"popup"});
+  const opened=updatePane(popup,{visit:1,type:"external",state:"opened"});
+  const dismissed=updatePane(updatePane(opened,{visit:1,type:"dismiss-popup"}),{visit:1,type:"dismiss-external"});
+  assert.equal(dismissed.popupRequested,false);
+  assert.equal(dismissed.external,"idle");
+  assert.equal(dismissed.origin,"https://different.example");
 });

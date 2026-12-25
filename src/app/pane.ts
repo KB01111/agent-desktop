@@ -11,7 +11,7 @@ export interface PaneState {
 }
 
 type PaneEvent =
-  | { visit: number; type: "loaded" | "slow" | "error" | "popup" | "reloading" }
+  | { visit: number; type: "loaded" | "slow" | "error" | "popup" | "reloading" | "dismiss-popup" | "dismiss-external" }
   | { visit: number; type: "location"; origin: string | null }
   | { visit: number; type: "external"; state: ExternalState };
 
@@ -36,6 +36,8 @@ export function updatePane(state: PaneState, event: PaneEvent): PaneState {
     case "slow": return state.phase === "loading" ? { ...state, phase: "slow" } : state;
     case "location": return { ...state, origin: event.origin, observed: true };
     case "popup": return { ...state, popupRequested: true };
+    case "dismiss-popup": return { ...state, popupRequested: false };
+    case "dismiss-external": return state.external === "opening" ? state : { ...state, external: "idle" };
     case "external": return { ...state, external: event.state };
   }
 }
@@ -45,20 +47,21 @@ export function paneStatus(state: PaneState, providerOrigin: string): {
   title: string;
   detail: string;
 } {
-  if (state.phase === "error") return {
-    tone: "error",
-    title: "Unable to load",
-    detail: "The embedded page reported a load error. Restart this provider or open it in your browser.",
-  };
+  const errorNote = state.phase === "error" ? " The page also reported a load error." : "";
   if (state.origin && state.origin !== providerOrigin) return {
     tone: "warning",
     title: "Different origin",
-    detail: "A different origin was observed. Review the destination; this shell does not enforce a native navigation veto.",
+    detail: "A different origin was observed. Review the destination; this shell does not enforce a native navigation veto." + errorNote,
   };
   if (state.observed && !state.origin) return {
     tone: "warning",
     title: "Unverified destination",
-    detail: "The reported location is unverified. Restart the provider or use its approved browser launch destination.",
+    detail: "The reported location is unverified. Restart the provider or use its approved home." + errorNote,
+  };
+  if (state.phase === "error") return {
+    tone: "error",
+    title: "Unable to load",
+    detail: "The embedded page reported a load error. Restart this provider or open its approved home.",
   };
   if (state.phase === "slow") return {
     tone: "warning",
@@ -75,4 +78,11 @@ export function paneStatus(state: PaneState, providerOrigin: string): {
     title: "Loading provider",
     detail: "Waiting for the embedded page to report its location and load state.",
   };
+}
+
+/** A reported but invalid origin must never be shown as the approved launch root. */
+export function displayOrigin(state: PaneState, providerOrigin: string): {label: string; value: string} {
+  return state.observed
+    ? {label: "Observed origin", value: state.origin ?? "Unavailable"}
+    : {label: "Launch origin", value: providerOrigin};
 }
