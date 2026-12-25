@@ -1,0 +1,14 @@
+diff --git a/src/shell/common/fuses.cc b/src/shell/common/fuses.cc
+--- a/src/shell/common/fuses.cc
++++ b/src/shell/common/fuses.cc
+@@ -18,7 +18,9 @@
+ 
+ // Keep the sentinel + version + wire bytes contiguous so package-time tooling
+ // can locate and patch the fuse wire in a built binary.
+-alignas(1) char g_fuse_wire[] = {
++// The bytes are also modified outside the C++ abstract machine by the packager.
++// Volatile prevents constant folding of fuse reads and elimination of the wire.
++alignas(1) volatile char g_fuse_wire[] = {
+     'd',
+     'L',
+     '7',
