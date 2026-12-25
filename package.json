@@ -1,0 +1,52 @@
+{
+  "name": "agent-desktop",
+  "author": "Agent Desktop contributors",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Native Lynxtron workspace for user-selected agent services",
+  "main": "main.js",
+  "scripts": {
+    "dev": "cross-env NODE_ENV=development concurrently -k --prefix none \"rspeedy dev --environment lynx\" \"dev-ready-rspeedy && rsbuild dev --environment desktop\"",
+    "build": "rspeedy build --environment lynx && rsbuild build --environment desktop",
+    "start": "npm run build && lynxtron dist/desktop",
+    "dev:web": "cross-env NODE_ENV=development concurrently -k --prefix node \"rspeedy dev --environment web\" \"dev-ready-rspeedy && rsbuild dev --environment web\"",
+    "build:web": "rspeedy build --environment web && rsbuild build --environment web",
+    "test": "node --test src/shared/*.test.ts src/app/*.test.ts",
+    "pack": "npm run build && lynxtron-builder --publish never",
+    "preview": "node scripts/preview.mjs",
+    "build:ui": "rspeedy build --environment lynx",
+    "typecheck": "tsc --noEmit -p src/app/tsconfig.json && tsc --noEmit -p src/main/desktop/tsconfig.json && tsc --noEmit -p src/main/web/tsconfig.json",
+    "test:browser": "node --test tests/*.test.mjs"
+  },
+  "private": true,
+  "devDependencies": {
+    "@lynx-js/config-rsbuild-plugin": "0.3.1",
+    "@lynx-js/css-serializer": "0.1.10",
+    "@lynx-js/lynx-core": "0.1.4",
+    "@lynx-js/lynxtron": "0.0.35",
+    "@lynx-js/lynxtron-builder": "0.0.35",
+    "@lynx-js/lynxtron-dev-plugins": "0.0.35",
+    "@lynx-js/react": "0.130.1",
+    "@lynx-js/react-rsbuild-plugin": "0.22.9",
+    "@lynx-js/rspeedy": "0.19.5",
+    "@lynx-js/type-config": "4.5.0",
+    "@lynx-js/types": "4.5.0",
+    "@lynx-js/web-core": "0.31.0",
+    "@lynx-js/web-elements": "0.12.22",
+    "@rsbuild/core": "2.1.5",
+    "@rsbuild/plugin-type-check": "2.0.0",
+    "@types/node": "24.13.2",
+    "@types/react": "18.3.24",
+    "concurrently": "8.2.2",
+    "cross-env": "10.1.0",
+    "tslib": "2.9.1",
+    "typescript": "5.9.3",
+    "playwright": "1.62.1"
+  },
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "dependencies": {
+    "@lynx-js/cef-webview": "0.0.35"
+  }
+}

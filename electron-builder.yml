@@ -1,0 +1,37 @@
+productName: Agent Desktop
+appId: com.kb01111.agentdesktop
+directories:
+  buildResources: resources
+  output: dist
+  app: dist/desktop
+files:
+  - '**/*.lynx.bundle'
+  - '**/*.js'
+  - '**/*.css'
+  - '**/*.html'
+  - '**/*.json'
+  - '**/*.jsn'
+  - '**/*.png'
+  - '**/*.exe'
+asar: true
+asarUnpack:
+  - statics/
+npmRebuild: false
+electronBranding:
+  projectName: lynxtron
+  productName: Lynxtron
+mac:
+  artifactName: AgentDesktop-v${version}-darwin-${arch}.${ext}
+  identity: null
+win:
+  target:
+    - target: nsis
+      arch: x64
+  artifactName: AgentDesktop-v${version}-win-x64.${ext}
+nsis:
+  artifactName: AgentDesktop-v${version}-win-x64-Setup.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
