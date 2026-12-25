@@ -89,7 +89,7 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     const description = page.locator('.placeholder-subtitle');
     const assertDestination = async (name, destination) => {
       await content(title,name);
-      await content(placeholder,name);
+      await content(placeholder,`Open ${name}`);
       await content(launch,destination);
       await content(status,'Browser preview');
       await content(description,'Native WebView unavailable in browser preview');
@@ -105,7 +105,7 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     await clickProvider('Grok');
     await assertDestination('Grok','https://grok.com');
     // The preview's explicit browser fallback is unavailable, not a fake open.
-    const external = page.locator('.toolbar-actions .action').filter({hasText:'Open in browser'});
+    const external = page.locator('.launch-route .action').filter({hasText:'Open provider home'});
     assert.match(await external.getAttribute('class') ?? '',/disabled-action/);
     await external.click({force:true});
     assert.equal(context.pages().length,1);
@@ -134,9 +134,18 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     await content(page.locator('.toolbar-title'),'Manage agents');
     const fieldName = page.locator('input[placeholder="Agent or workspace name"]');
     const fieldUrl = page.locator('input[placeholder="https://workspace.example.com/"]');
-    const save = page.locator('.form-actions .action').filter({hasText:'Save provider'});
+    const save = page.locator('.form-actions .action').filter({hasText:'Save & open'});
     await fieldName.fill('Synthetic Buzz');
     await fieldUrl.fill('https://workspace.example.test/?token=synthetic');
+    // Unsaved input survives switching optional-destination tabs.
+    await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
+    await fieldName.fill('Custom draft');
+    await fieldUrl.fill('https://custom.example.test/');
+    await page.locator('.settings-tabs .action').filter({hasText:'Buzz workspace'}).click();
+    const draftDeadline=Date.now()+4000;
+    while ((await fieldName.inputValue())!=='Synthetic Buzz' && Date.now()<draftDeadline) await new Promise(ok=>setTimeout(ok,50));
+    assert.equal(await fieldName.inputValue(),'Synthetic Buzz');
+    assert.equal(await fieldUrl.inputValue(),'https://workspace.example.test/?token=synthetic');
     await save.click();
     await page.locator('.form-notice').waitFor({state:'visible'});
     assert.match(await page.locator('.form-notice').textContent(),/valid HTTPS|credentials|query/i);
@@ -144,6 +153,8 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     await fieldUrl.fill('https://workspace.example.test/');
     await save.click();
     await assertDestination('Synthetic Buzz','https://workspace.example.test');
+    assert.match(await page.locator('.origin-label').textContent(),/User-configured/);
+    assert.match(await page.locator('.provider-row').filter({hasText:'Synthetic Buzz'}).textContent(),/User-configured/);
     await page.locator('.manage-row').click();
     await page.locator('.configured-item').waitFor({state:'visible'});
     await screenshot(page,'workspace-settings');
@@ -153,12 +164,29 @@ test('real web preview switches destinations, theme and sidebar without pretendi
     await save.click();
     await assertDestination('Renamed Buzz','https://edited.example.test');
     await page.locator('.manage-row').click();
-    await page.locator('.configured-item .action').filter({hasText:'Remove'}).click();
-    await content(page.locator('.form-notice'),'Provider removed from this session.');
+    await page.locator('.configured-item .action').filter({hasText:'Remove shortcut'}).click();
+    await content(page.locator('.form-notice'),'Provider shortcut removed from this session.');
     assert.equal(await page.locator('.configured-item').count(),0);
     assert.equal(await page.locator('.provider-row').count(),3);
     await page.locator('.toolbar-actions .action').filter({hasText:'Back to provider'}).click();
     await assertDestination('ChatGPT Dot','https://chatgpt.com');
+    // A user-chosen label may match a built-in, but provenance must remain visible.
+    await page.locator('.manage-row').click();
+    await page.locator('.settings-tabs .action').filter({hasText:'Custom agent'}).click();
+    await fieldName.fill('ChatGPT Dot');
+    await fieldUrl.fill('https://custom.example.test/');
+    await save.click();
+    await assertDestination('ChatGPT Dot','https://custom.example.test');
+    assert.match(await page.locator('.origin-label').textContent(),/User-configured/);
+    const duplicateRows = page.locator('.provider-row').filter({hasText:'ChatGPT Dot'});
+    assert.equal(await duplicateRows.count(),2);
+    assert.equal(await duplicateRows.filter({hasText:'User-configured'}).count(),1);
+    await page.locator('.manage-row').click();
+    await page.locator('.configured-item .action').filter({hasText:'Remove shortcut'}).click();
+    await content(page.locator('.form-notice'),'Provider shortcut removed from this session.');
+    await page.locator('.toolbar-actions .action').filter({hasText:'Back to provider'}).click();
+    await assertDestination('ChatGPT Dot','https://chatgpt.com');
+    assert.doesNotMatch(await page.locator('.origin-label').textContent(),/User-configured/);
     assert.equal(new URL(page.url()).origin, origin);
     assert.deepEqual(outsideRequests, [], 'preview attempted a non-local request');
     assert.deepEqual(errors, [], 'uncaught browser errors');
