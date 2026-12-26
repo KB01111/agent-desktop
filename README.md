@@ -26,7 +26,7 @@ npm run typecheck
 npm run pack
 ```
 
-The build outputs are under `dist/`. Packaging is configured not to publish a release. Windows Actions artifacts, when a package gate passes, are development artifacts, not signed production installers. Do not disable operating-system security protections to run them.
+The build outputs are under `dist/`. Local packaging never publishes a release. Windows Actions artifacts, when a package gate passes, are development artifacts, not signed production installers. Do not disable operating-system security protections to run them.
 
 On Linux, use the portable unit/type/UI build checks; the native windowed CEF desktop is not supported there. To see the same UI components through Lynx for Web (from a fresh install on Linux):
 
@@ -44,6 +44,24 @@ npm run test:browser
 ```
 
 The browser test denies external requests and writes screenshots under `test-results/browser/`. It exercises mouse-based shell interaction only, openly reports that native WebView is unavailable, and cannot establish native CEF or live account support. The current Lynx for Web preview does not expose reliable Tab focus or semantic controls; native Windows keyboard/screen-reader acceptance remains unverified. See [native acceptance](docs/native-acceptance.md) for installed Windows verification.
+
+## Automatic Preview releases
+
+Every update to the private repository's `main` branch (including PR merges)
+runs the existing Windows package and browser verification in parallel. Each
+main commit is verified independently. Only after both jobs pass, a separate
+job with narrowly scoped write permissions downloads the exact run's inspected
+Windows x64 installer, verifies its source commit and SHA-256, and publishes a
+[GitHub Preview release](https://github.com/KB01111/agent-desktop/releases).
+The tag is `v<package-version>-preview.<run-number>.g<full-commit-sha>`; the
+installer retains its package version. Each release includes the installer,
+`SHA256SUMS.txt`, and `SOURCE_COMMIT.txt`. A pre-existing tag is never moved or
+overwritten; if publication stops after creating a tag, inspect the existing
+tag/draft and recover it deliberately before retrying. Feature branches, pull
+requests, tags and manual dispatches never publish releases. A failed gate
+publishes nothing. Preview releases are not marked Latest or Stable and are
+not a signed production distribution or an in-app updater. The Lynxtron fuse
+blocker above still prevents publishing until normal packaging succeeds.
 
 ## Redesigned UI gallery
 
