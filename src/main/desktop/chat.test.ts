@@ -70,7 +70,8 @@ test('native bridge keeps personal drafts local and rejects legacy destinations'
     const result = await chat('start', { id: 'blocked', agent, messages: '[]' }, host);
     assert.ok('error' in result && result.error);
   }
-  assert.equal(seen.length, 1);
+  assert.equal(seen.length, 3);
+  assert.ok(seen.slice(1).every((url) => /^http:\/\/127\.0\.0\.1:\d+\/v1\/models$/.test(url)));
   assert.match(seen[0], /^http:\/\/127\.0\.0\.1:\d+\/api\/tags$/);
 });
 
@@ -111,7 +112,10 @@ test('notes attach as snapshots and prompts append without overwriting existing 
   assert.deepEqual(after.file, { name: 'My_File.txt', image: false, data: 'Hello' });
   assert.ok(prepareDraft(note, after).error);
   const prompt: Entry = { ...note, kind: 'prompt' };
-  assert.deepEqual(prepareDraft(prompt, after).draft, { text: 'Question\n\nHello', file: after.file });
+  assert.deepEqual(prepareDraft(prompt, after).draft, {
+    text: 'Question\n\nHello',
+    file: after.file,
+  });
   assert.ok(prepareDraft(prompt, { text: 'x'.repeat(24000) }).error);
 });
 

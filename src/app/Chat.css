@@ -581,3 +581,53 @@
 .piInstructions {
   height: 112px;
 }
+
+.heliosWelcome {
+  margin-bottom: 17px;
+  flex-shrink: 0;
+}
+.threadTools {
+  background-color: var(--sheet);
+  border: 1px solid var(--edge);
+  margin: 6px 0 10px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  column-gap: 6px;
+}
+.threadAction {
+  padding: 0 8px;
+  height: 34px;
+  cursor: pointer;
+  column-gap: 6px;
+}
+.danger {
+  background-color: #9f3535;
+}
+.dangerText {
+  color: #ffffff;
+}
+
+.activeAgent {
+  background-color: var(--tint);
+  flex-shrink: 0;
+}
+.agentChoices {
+  column-gap: 2px;
+  overflow: hidden;
+}
+.agentChoices .tab {
+  flex-shrink: 0;
+}
+.motionOn .agentChoices {
+  animation: showAgents 200ms ease-out;
+}
+@keyframes showAgents {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0px);
+  }
+}
