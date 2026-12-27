@@ -1,0 +1,198 @@
+.modelPanel,
+.runtime,
+.pickerPanel,
+.transfer,
+.customModel,
+.portBox,
+.emptyModels {
+  display: flex;
+  flex-direction: column;
+  row-gap: 12px;
+}
+.settingsTabs {
+  padding: 4px;
+  margin-bottom: 26px;
+  background-color: var(--sheet);
+  border-radius: 14px;
+  column-gap: 4px;
+}
+.settingsTab {
+  height: 36px;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.runtimeStrip {
+  margin-top: 12px;
+}
+.runtime {
+  padding: 14px 12px;
+  border: 1px solid var(--edge);
+  background-color: var(--sheet);
+  border-radius: 14px;
+  cursor: pointer;
+  row-gap: 7px;
+}
+.runtimeChosen {
+  background-color: var(--tint);
+  border-color: var(--accent);
+}
+.runtimeHeading {
+  column-gap: 6px;
+}
+.dotStatus {
+  height: 7px;
+  width: 7px;
+  border-radius: 4px;
+  background-color: var(--muted);
+}
+.connected {
+  background-color: #3caf82;
+}
+.connectionRow {
+  padding: 4px 2px;
+}
+.portBox,
+.transfer,
+.customModel,
+.pickerPanel {
+  background-color: var(--sheet);
+  border: 1px solid var(--edge);
+  padding: 14px;
+  border-radius: 15px;
+}
+.modelAction {
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  padding: 0 11px;
+  height: 34px;
+  cursor: pointer;
+  column-gap: 6px;
+  flex-shrink: 0;
+}
+.modelAction.primary {
+  background-color: var(--action);
+  border-color: var(--action);
+}
+.portInput {
+  color: var(--ink);
+  height: 38px;
+  background-color: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  font-size: 14px;
+  padding: 0 10px;
+}
+.modelTabs {
+  column-gap: 20px;
+  border-bottom: 1px solid var(--edge);
+}
+.modelTab {
+  padding: 12px 2px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  column-gap: 7px;
+}
+.activeModelTab {
+  border-bottom-color: var(--accent);
+}
+.modelSearch {
+  background-color: var(--sheet);
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+}
+.modelItem {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.customModel {
+  margin-top: 20px;
+}
+.emptyModels {
+  padding: 22px 10px;
+  align-items: center;
+  row-gap: 8px;
+}
+.pickerPanel {
+  row-gap: 4px;
+  margin-bottom: 8px;
+  padding: 6px 12px 10px;
+}
+.quickModel {
+  height: 50px;
+  border-radius: 10px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.modelToggle {
+  cursor: pointer;
+  padding: 4px 8px;
+  column-gap: 7px;
+  border-radius: 12px;
+}
+.meter {
+  height: 4px;
+  background-color: var(--edge);
+  border-radius: 2px;
+}
+.meterFill {
+  height: 4px;
+  background-color: var(--accent);
+  border-radius: 2px;
+}
+.activity {
+  column-gap: 3px;
+  height: 18px;
+}
+.beat {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: var(--accent);
+}
+.motionOn .beat {
+  animation: thinking 1.2s ease-in-out infinite;
+}
+.motionOn .secondBeat {
+  animation-delay: 120ms;
+}
+.motionOn .thirdBeat {
+  animation-delay: 240ms;
+}
+.motionOn .reveal {
+  animation: unveil 180ms ease-out;
+}
+@keyframes thinking {
+  0% {
+    opacity: 0.45;
+    transform: translateY(0px);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+  60% {
+    opacity: 0.45;
+    transform: translateY(0px);
+  }
+  100% {
+    opacity: 0.45;
+    transform: translateY(0px);
+  }
+}
+@keyframes unveil {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+.modelDisabled {
+  opacity: 0.55;
+  cursor: default;
+}

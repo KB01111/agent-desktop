@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { context, streamChunk, type Agent, type Turn } from './chat.ts';
-import { latestFor, titleFor, type Thread } from './chat.ts';
+import { latestFor, titleFor, transcript, type Thread } from './chat.ts';
 const muse: Agent = {
   id: 'muse-code',
   name: 'Muse Code',
@@ -51,4 +51,18 @@ test('only visible response text enters the transcript', () => {
   assert.equal(streamChunk('data: [DONE]', false)?.done, true);
   assert.equal(streamChunk('{"message":{"content":"hi"},"done":false}', true)?.text, 'hi');
   assert.throws(() => streamChunk('{"error":"failure"}', true));
+});
+
+test('custom chat titles and copied conversations exclude attachment contents and unsent drafts', () => {
+  const thread: Thread = {
+    id: 'named',
+    title: '  Project  ',
+    updated: 1,
+    turns: turns.slice(0, 1),
+    draft: { text: 'not sent' },
+  };
+  assert.equal(titleFor(thread), 'Project');
+  assert.equal(transcript(thread), 'You\nprivate\n\nMuse Code\nMuse reply');
+  thread.title = '';
+  assert.equal(titleFor(thread), 'private');
 });

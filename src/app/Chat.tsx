@@ -6,7 +6,7 @@ import {
   latestFor,
   destination,
   titleFor,
-  type PiSettings,
+  transcript,
   type MailSettings,
   type Thread,
   type Agent,
@@ -14,12 +14,15 @@ import {
 } from '../shared/chat.ts';
 import { Icon, DeskArt, type Glyph } from './DeskArt';
 import './Chat.css';
+import { Activity, ModelPanel, QuickPicker, useModels } from './Models';
+import { NativeInput, NativeText } from './NativeFields';
+import { displayModel, runtimes } from '../shared/models.ts';
 
 function call(method: string, params: Record<string, unknown> = {}): Promise<any> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(Error()),
-      method === 'rag.index'
+      method === 'rag.index' || method === 'models.serve'
         ? 300000
         : method.startsWith('cloud.')
           ? 70000
@@ -98,7 +101,8 @@ function CloudPanel({
       {!state.origin ? (
         <>
           <text className="hint">
-            Use the address of your deployed hub. Your access token stays in memory for this session.
+            Use the address of your deployed hub. Your access token stays in memory for this
+            session.
           </text>
           <input
             key="hub-origin"
@@ -169,8 +173,8 @@ function CloudPanel({
             ))}
           </view>
           <text className="hint">
-            Uses the hub’s default sandbox provider. Starting or waking a workspace may incur charges.
-            Idle timeout is 15 minutes.
+            Uses the hub’s default sandbox provider. Starting or waking a workspace may incur
+            charges. Idle timeout is 15 minutes.
           </text>
           {confirm ? (
             <view className="row">
@@ -199,87 +203,50 @@ function CloudPanel({
     </view>
   );
 }
-function HarnessPanel({
+function Preferences({
   models,
-  config,
-  changed,
-  open,
+  motion,
+  toggle,
 }: {
-  models: Agent[];
-  config: PiSettings;
-  changed: (agents: Agent[], value: PiSettings) => void;
-  open: () => void;
+  models: ReturnType<typeof useModels>;
+  motion: boolean;
+  toggle: () => void;
 }) {
-  const [model, select] = useState(config.model),
-    [pending, wait] = useState(false),
-    [status, report] = useState('');
-  const instructions = useRef(config.instructions);
-  const selected = models.find((a) => a.id === 'pi');
-  async function apply(save: boolean) {
-    if (pending) return;
-    wait(true);
-    report('');
-    try {
-      const result = await call(
-        save ? 'pi.save' : 'pi.refresh',
-        save ? { model, instructions: instructions.current } : {},
-      );
-      changed(result.agents, result.preferences);
-      report(save ? 'Saved for future replies.' : 'Model list refreshed.');
-    } catch {
-      report(
-        save ? 'Could not save. Refresh the models and try again.' : 'Could not refresh local models.',
-      );
-    } finally {
-      wait(false);
-    }
-  }
+  const instructions = useRef(models.data?.preferences.instructions ?? '');
   return (
-    <view className="mailSetup">
-      <view className="row">
-        <text className="heading grow">Helios PiHarness</text>
-        <Button label={pending ? 'Updating…' : 'Refresh models'} click={() => void apply(false)} />
-      </view>
-      <text className="hint">Default agent · Local text chat · {selected?.model}</text>
-      {!!selected?.note && <text className="error">{selected.note}</text>}
-      <text className="mailLabel">Ollama model</text>
-      {[{ id: 'auto', model: '' }, ...models.filter((a) => a.id !== 'pi')].map((a) => (
-        <view
-          key={a.id}
-          className={'row modelChoice ' + (model === a.model ? 'selected' : '')}
-          accessibility-role="button"
-          accessibility-label={(a.model || 'Automatic') + (model === a.model ? ', selected' : '')}
-          bindtap={() => {
-            if (!pending) {
-              select(a.model);
-              report('');
-            }
-          }}
-        >
-          <text className="body grow" text-maxline="1">
-            {a.model || 'Automatic'}
-          </text>
-          {model === a.model && <text className="hint">Selected</text>}
-        </view>
-      ))}
-      <text className="mailLabel">Custom instructions</text>
-      <textarea
+    <view className="mailSetup reveal">
+      <text className="heading">Helios PiHarness</text>
+      <text className="hint">Custom instructions apply to future Helios replies on this PC.</text>
+      <NativeText
         className="libraryBody piInstructions"
-        default-value={config.instructions}
+        default-value={instructions.current}
         maxlength={4000}
         placeholder="How should Helios respond?"
+        accessibility-label="Custom instructions"
         bindinput={(e) => {
           instructions.current = e.detail.value;
-          report('');
         }}
       />
-      <text className="hint">
-        Applies to Helios chats on this PC. Longer conversations use the most recent complete turns.
-      </text>
       <view className="row">
-        <text className="hint grow">{status}</text>
-        <Button label="Open Helios" click={open} />
-        <Button label="Save" kind="primary" click={() => void apply(true)} />
+        <text className="hint grow">{models.feedback}</text>
+        <Button
+          label={models.pending ? 'Saving…' : 'Save instructions'}
+          kind="primary"
+          click={() =>
+            void models.update(
+              'pi.save',
+              { instructions: instructions.current },
+              'Instructions saved.',
+            )
+          }
+        />
+      </view>
+      <view className="row setting">
+        <view className="grow">
+          <text className="heading">Animations</text>
+          <text className="hint">Panel entrances and activity dots</text>
+        </view>
+        <Button label={motion ? 'On' : 'Off'} kind={motion ? 'primary' : ''} click={toggle} />
       </view>
     </view>
   );
@@ -378,7 +345,8 @@ function Library({
   }, []);
   const visible = items?.filter(
     (i) =>
-      i.kind === kind && (i.title + ' ' + i.body).toLowerCase().includes(query.trim().toLowerCase()),
+      i.kind === kind &&
+      (i.title + ' ' + i.body).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const noun = kind === 'note' ? 'note' : 'prompt';
   function cancel() {
@@ -394,7 +362,9 @@ function Library({
         <view className="row">
           <Icon name="books" size={30} color={color} />
           <text className="hero grow">
-            {edit ? (items?.some((i) => i.id === edit.id) ? 'Edit ' : 'New ') + noun : 'Knowledge base'}
+            {edit
+              ? (items?.some((i) => i.id === edit.id) ? 'Edit ' : 'New ') + noun
+              : 'Knowledge base'}
           </text>
         </view>
         <text className="sub">
@@ -406,7 +376,7 @@ function Library({
         {edit ? (
           <>
             <text className="mailLabel">Title</text>
-            <input
+            <NativeInput
               className="mailInput"
               maxlength={120}
               default-value={edit.title}
@@ -416,7 +386,7 @@ function Library({
               }}
             />
             <text className="mailLabel">{kind === 'note' ? 'Reference text' : 'Prompt text'}</text>
-            <textarea
+            <NativeText
               className="libraryBody"
               maxlength={kind === 'note' ? 64000 : 24000}
               default-value={edit.body}
@@ -498,7 +468,7 @@ function Library({
             </view>
             <view className="row librarySearch">
               <Icon name="search" color={color} />
-              <input
+              <NativeInput
                 key={kind}
                 className="grow libraryQuery"
                 placeholder={'Search ' + noun + 's'}
@@ -570,7 +540,9 @@ function Body({ value, copy }: { value: string; copy: (s: string) => void }) {
               </view>
               <text className="mono" text-selection={true}>
                 {code
-                  .split(/(\b(?:const|let|function|return|def|class|if|else|import|from|true|false)\b)/g)
+                  .split(
+                    /(\b(?:const|let|function|return|def|class|if|else|import|from|true|false)\b)/g,
+                  )
                   .map((token, j) => (
                     <text key={j} className={j % 2 ? 'accent' : 'mono'}>
                       {token}
@@ -613,6 +585,77 @@ function glyph(id: string): Glyph {
   if (id.startsWith('cloud/')) return 'cloud';
   return id === 'dot' || id === 'muse' ? id : 'local';
 }
+function ConversationTools({
+  thread,
+  busy,
+  rename,
+  copy,
+  remove,
+  close,
+  ink,
+}: {
+  thread: Thread;
+  busy: boolean;
+  rename: (name: string) => void;
+  copy: () => void;
+  remove: () => void;
+  close: () => void;
+  ink: string;
+}) {
+  const [mode, change] = useState('menu');
+  const [name, edit] = useState(titleFor(thread).slice(0, 100));
+  const item = (glyph: Glyph, label: string, tap: () => void) => (
+    <view
+      className="row threadAction"
+      accessibility-role="button"
+      accessibility-label={label}
+      bindtap={tap}
+    >
+      <Icon name={glyph} color={ink} size={16} />
+      <text className="label">{label}</text>
+    </view>
+  );
+  return (
+    <view className="column">
+      <view className="row threadTools reveal">
+        {mode === 'rename' ? (
+          <>
+            <NativeInput
+              className="grow portInput"
+              default-value={name}
+              maxlength={100}
+              accessibility-label="Conversation title"
+              bindinput={(e) => edit(e.detail.value)}
+            />
+            <Button label="Cancel" click={close} />
+            <Button label="Save" kind="primary" click={() => rename(name.trim())} />
+          </>
+        ) : mode === 'delete' ? (
+          <>
+            <text className="label grow">Delete this chat and its draft from this PC?</text>
+            <Button label="Cancel" click={close} />
+            {!busy && <Button label="Delete" kind="danger" click={remove} />}
+          </>
+        ) : (
+          <>
+            {item('edit', 'Rename', () => change('rename'))}
+            {!!thread.turns.length && item('copy', 'Copy chat', copy)}
+            {!busy && item('trash', 'Delete', () => change('delete'))}
+            <view className="grow" />
+            <view
+              className="control"
+              accessibility-role="button"
+              accessibility-label="Close chat actions"
+              bindtap={close}
+            >
+              <Icon name="close" color={ink} size={16} />
+            </view>
+          </>
+        )}
+      </view>
+    </view>
+  );
+}
 function WindowControls({ ink, width }: { ink: string; width: number }) {
   const [maximized, setMaximized] = useState(false);
   const poll = useRef(0);
@@ -634,7 +677,11 @@ function WindowControls({ ink, width }: { ink: string; width: number }) {
       {(
         [
           ['minimize', 'Minimize', 'minimize'],
-          ['toggleMaximize', maximized ? 'Restore' : 'Maximize', maximized ? 'restore' : 'maximize'],
+          [
+            'toggleMaximize',
+            maximized ? 'Restore' : 'Maximize',
+            maximized ? 'restore' : 'maximize',
+          ],
           ['close', 'Close', 'close'],
         ] as const
       ).map(([method, label, name]) => (
@@ -651,7 +698,13 @@ function WindowControls({ ink, width }: { ink: string; width: number }) {
     </view>
   );
 }
-function MailSetup({ config, change }: { config?: MailSettings; change: (v?: MailSettings) => void }) {
+function MailSetup({
+  config,
+  change,
+}: {
+  config?: MailSettings;
+  change: (v?: MailSettings) => void;
+}) {
   const form = useRef({ owner: '', dot: '', muse: '', password: '' });
   const [error, setError] = useState(''),
     [pending, setPending] = useState(false),
@@ -685,8 +738,8 @@ function MailSetup({ config, change }: { config?: MailSettings; change: (v?: Mai
     <view className="mailSetup">
       <text className="heading">Gmail delivery</text>
       <text className="sub">
-        Use the Gmail address that owns your Dot or is verified in Muse. Add one or both personal agent
-        addresses. Messages and replies also appear in Gmail.
+        Use the Gmail address that owns your Dot or is verified in Muse. Add one or both personal
+        agent addresses. Messages and replies also appear in Gmail.
       </text>
       {config ? (
         <view>
@@ -700,7 +753,7 @@ function MailSetup({ config, change }: { config?: MailSettings; change: (v?: Mai
           {fields.map(([id, label, placeholder]) => (
             <view key={id}>
               <text className="mailLabel">{label}</text>
-              <input
+              <NativeInput
                 key={id === 'password' ? String(key) : id}
                 type={id === 'password' ? 'password' : 'text'}
                 className="mailInput"
@@ -716,9 +769,9 @@ function MailSetup({ config, change }: { config?: MailSettings; change: (v?: Mai
             </view>
           ))}
           <text className="hint">
-            Use an app password created in Google Account security with 2-Step Verification. Never enter
-            your normal password. This grants mailbox access. Agent Desktop checks for matching replies
-            in Inbox and keeps the password in memory until disconnect or exit.
+            Use an app password created in Google Account security with 2-Step Verification. Never
+            enter your normal password. This grants mailbox access. Agent Desktop checks for
+            matching replies in Inbox and keeps the password in memory until disconnect or exit.
           </text>
         </view>
       )}
@@ -746,23 +799,36 @@ export function Chat() {
       notify('Could not save retrieval setting.');
     });
   }
-  const [piConfig, setPiConfig] = useState<PiSettings>({ model: '', instructions: '' });
-  const [locals, setLocals] = useState<Agent[]>([]),
-    [loaded, ready] = useState(false),
+  const models = useModels(call);
+  const locals = models.data?.agents ?? [];
+  const [picker, showPicker] = useState(false);
+  const [expanded, expand] = useState(false);
+  const [actions, showActions] = useState(false);
+  const [motion, animate] = useState(true);
+  const [page, navigate] = useState('Models');
+  const [loaded, ready] = useState(false),
     [active, activate] = useState<Thread>(() => blank('pi'));
   const [width, setWidth] = useState(0);
+  const [welcomeHeight, setWelcomeHeight] = useState(240);
   const [dark, theme] = useState(true),
     [collapsed, collapse] = useState(false),
     [settings, setSettings] = useState(false);
   const [library, showLibrary] = useState(false),
     [editor, setEditor] = useState<Entry>();
   const [cloudPage, showCloud] = useState(false);
-  function panel(value: boolean, cloudOnly = false) {
+  function panel(value: boolean, cloudOnly = false, section = 'Accounts') {
+    expand(false);
+    showPicker(false);
+    showActions(false);
+    navigate(section);
     showCloud(value && cloudOnly);
     showLibrary(false);
     setSettings(value);
   }
   function browse() {
+    expand(false);
+    showActions(false);
+    showPicker(false);
     showCloud(false);
     setSettings(false);
     showLibrary(true);
@@ -816,7 +882,10 @@ export function Chat() {
       );
     if (!pending.length) return;
     syncing.current = true;
-    const batch = [...pending.slice(cursor.current), ...pending.slice(0, cursor.current)].slice(0, 12);
+    const batch = [...pending.slice(cursor.current), ...pending.slice(0, cursor.current)].slice(
+      0,
+      12,
+    );
     cursor.current = (cursor.current + batch.length) % pending.length;
     try {
       const result = await call('mail.check', { receipts: batch.map((a) => a.receipt) });
@@ -846,6 +915,7 @@ export function Chat() {
     return () => clearInterval(timer);
   }, [mailbox, loaded]);
   async function sendMail() {
+    expand(false);
     if (
       !agent ||
       !recipient ||
@@ -901,7 +971,9 @@ export function Chat() {
       .then((r) => setMailbox(r.config))
       .catch(() => {});
     call('load')
-      .then(({ agents, history, paper, retrieval, hub, preferences }) => {
+      .then((result) => {
+        const { history, paper, retrieval, hub } = result;
+        animate(result.motion !== false);
         setRag(!!retrieval);
         setCloud(hub ?? { agents: [] });
         notify('');
@@ -915,8 +987,7 @@ export function Chat() {
                 a.error = 'Interrupted';
               }
         rows.current = restored;
-        if (preferences) setPiConfig(preferences);
-        setLocals(agents);
+        models.load(result);
         activate(latestFor(restored, 'pi') ?? blank('pi'));
         ready(true);
       })
@@ -957,12 +1028,21 @@ export function Chat() {
     }
     open(last.current[id] ?? latestFor(rows.current, id) ?? blank(id));
   }
+  function removeConversation() {
+    if (busy || active.turns.some((t) => t.answers.some((a) => a.running))) return;
+    rows.current = rows.current.filter((t) => t.id !== active.id);
+    // open() normally caches the outgoing thread. A deleted thread must never be restored.
+    open(latestFor(rows.current, dest) ?? blank(agent?.id ?? 'pi'));
+    delete last.current[dest];
+    save();
+  }
   function copy(text: string) {
     void call('copy', { text })
       .then(() => notify('Copied'))
       .catch(() => notify('Copy failed'));
   }
   function fill(text: string) {
+    expand(false);
     draft.text = text;
     reset((n) => n + 1);
     remember(active);
@@ -970,7 +1050,10 @@ export function Chat() {
   async function attach() {
     try {
       const result = await call('attach');
-      if (result.file?.image && (agent?.cloud || agent?.id === 'pi')) {
+      if (
+        result.file?.image &&
+        (agent?.cloud || (agent?.local && (agent.id === 'pi' || agent.provider !== 'ollama')))
+      ) {
         notify('Choose a text file for this agent.');
         return;
       }
@@ -1026,6 +1109,7 @@ export function Chat() {
     }
   }
   function send() {
+    expand(false);
     if (agent?.id === 'pi' && agent.note) {
       notify(agent.note);
       return;
@@ -1065,7 +1149,11 @@ export function Chat() {
     return () => clearTimeout(timer);
   }, [active.id, active.turns.length, busy, settings, library]);
   const matches = rows.current.filter((t) =>
-    [titleFor(t), t.draft?.text, ...t.turns.flatMap((v) => [v.prompt, ...v.answers.map((a) => a.text)])]
+    [
+      titleFor(t),
+      t.draft?.text,
+      ...t.turns.flatMap((v) => [v.prompt, ...v.answers.map((a) => a.text)]),
+    ]
       .join(' ')
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
@@ -1082,7 +1170,12 @@ export function Chat() {
           } as Record<string, string>
         )[presence[id]] ?? 'Checking desktop…');
   const control = (name: Glyph, label: string, click: () => void, color = ink) => (
-    <view className="control" accessibility-role="button" accessibility-label={label} bindtap={click}>
+    <view
+      className="control"
+      accessibility-role="button"
+      accessibility-label={label}
+      bindtap={click}
+    >
       <Icon name={name} color={color} />
     </view>
   );
@@ -1091,14 +1184,18 @@ export function Chat() {
   const info = agent?.cloud
     ? 'Agent Cloud · ' + agent.name + ' · ' + agent.model
     : agent?.local
-      ? (agent.id === 'pi' ? 'PiHarness · ' : 'Local · ') + agent.model + (rag ? ' · Knowledge on' : '')
+      ? (agent.id === 'pi' ? 'PiHarness · ' : 'Local · ') +
+        agent.model +
+        (rag ? ' · Knowledge on' : '')
       : agent
         ? recipient
           ? 'Via Gmail · ' + recipient
           : state(dest) + ' · Drafts stay on this PC'
         : 'Saved conversation';
   return (
-    <view className={'chat ' + (dark ? 'dark' : muse ? 'violet' : '')}>
+    <view
+      className={'chat ' + (motion ? 'motionOn ' : '') + (dark ? 'dark' : muse ? 'violet' : '')}
+    >
       {!collapsed && (
         <view className="rail">
           <view className="row brand">
@@ -1135,12 +1232,29 @@ export function Chat() {
             <Icon name="cloud" color="#dedede" />
             <text className="rowTitle">Agent Cloud</text>
           </view>
+          <view
+            className={
+              'row libraryLink ' + (settings && !cloudPage && page === 'Models' ? 'chosen' : '')
+            }
+            accessibility-role="button"
+            accessibility-label="Local models"
+            bindtap={() => panel(true, false, 'Models')}
+          >
+            <Icon name="layers" color="#dedede" />
+            <text className="rowTitle grow">Local models</text>
+            {models.transfer?.phase === 'running' ? (
+              <Activity />
+            ) : (
+              <text className="rowHint">{Math.max(0, locals.length - 1)}</text>
+            )}
+          </view>
           <view className="row searchBox">
             <Icon name="search" color={dark ? '#bcbcbc' : '#adbace'} />
-            <input
+            <NativeInput
               className="search grow"
               placeholder="Search history"
-              default-value={query}
+              accessibility-label="Search history"
+              default-value={query || undefined}
               bindinput={(e) => search(e.detail.value)}
             />
           </view>
@@ -1161,7 +1275,8 @@ export function Chat() {
                     <view
                       key={t.id}
                       className={
-                        'row historyRow ' + (active.id === t.id && !settings && !library ? 'chosen' : '')
+                        'row historyRow ' +
+                        (active.id === t.id && !settings && !library ? 'chosen' : '')
                       }
                       bindtap={() => open(t)}
                     >
@@ -1195,18 +1310,22 @@ export function Chat() {
               <view className="zero">
                 <text className="section">{query ? 'No matches' : 'History'}</text>
                 <text className="emptyHint">
-                  {query ? 'Try a different search.' : 'Your drafts and conversations will appear here.'}
+                  {query
+                    ? 'Try a different search.'
+                    : 'Your drafts and conversations will appear here.'}
                 </text>
               </view>
             )}
           </scroll-view>
           <view
-            className={'row railFoot ' + (settings && !cloudPage ? 'chosen' : '')}
+            className={
+              'row railFoot ' + (settings && !cloudPage && page !== 'Models' ? 'chosen' : '')
+            }
             accessibility-role="button"
             accessibility-label="Accounts and settings"
             bindtap={() => {
-              panel(!settings || cloudPage);
-              if (!settings || cloudPage) detect();
+              panel(!settings || cloudPage || page === 'Models');
+              if (!settings || cloudPage || page === 'Models') detect();
             }}
           >
             <Icon name="accounts" />
@@ -1225,7 +1344,7 @@ export function Chat() {
                   ? cloudPage
                     ? 'Agent Cloud'
                     : 'Accounts & settings'
-                  : active.turns.length
+                  : active.turns.length || active.title
                     ? titleFor(active)
                     : (agent?.name ?? 'Agent Desktop')}
             </text>
@@ -1242,6 +1361,14 @@ export function Chat() {
               },
               active.pinned ? accent : ink,
             )}
+          {isSaved &&
+            !settings &&
+            !library &&
+            control('more', 'Chat actions', () => {
+              expand(false);
+              showPicker(false);
+              showActions(!actions);
+            })}
           {collapsed && control('pen', 'New chat', () => open(blank(agent?.id ?? 'pi')))}
           {control(dark ? 'sun' : 'moon', dark ? 'Light paper' : 'Charcoal and blue', () => {
             theme(!dark);
@@ -1261,6 +1388,25 @@ export function Chat() {
               )}
           <WindowControls ink={ink} width={width} />
         </view>
+        {actions && isSaved && !library && !settings && (
+          <ConversationTools
+            thread={active}
+            busy={busy}
+            ink={ink}
+            key={active.id}
+            close={() => showActions(false)}
+            remove={removeConversation}
+            copy={() => {
+              copy(transcript(active));
+              showActions(false);
+            }}
+            rename={(name) => {
+              active.title = name || undefined;
+              save();
+              showActions(false);
+            }}
+          />
+        )}
         {library ? (
           <Library
             rag={rag}
@@ -1281,68 +1427,73 @@ export function Chat() {
         ) : settings ? (
           <scroll-view className="grow" scroll-orientation="vertical">
             <view className="column preferences">
-              <view className="row">
-                <text className="hero grow">Your agents</text>
-                <Button
-                  label={checking ? 'Checking…' : 'Check again'}
-                  click={() => {
-                    if (!checking) detect();
-                  }}
-                />
-              </view>
-              <text className="sub">
-                Desktop detection shows which apps are installed. To message a personal agent, connect
-                its email address below.
-              </text>
-              {personal.map((a) => (
-                <view className="row setting" key={a.id}>
-                  <Icon name={glyph(a.id)} color={ink} />
-                  <view className="grow">
-                    <text className="heading">
-                      {a.name} · {a.model}
-                    </text>
-                    <text className="hint">
-                      {state(a.id)} ·{' '}
-                      {(a.id === 'dot' ? mailbox?.dot : mailbox?.muse) || 'Email not set up'}
-                    </text>
+              <view className="row settingsTabs">
+                {['Models', 'Preferences', 'Accounts'].map((name) => (
+                  <view
+                    key={name}
+                    className={'row settingsTab grow ' + (page === name ? 'selected' : '')}
+                    bindtap={() => navigate(name)}
+                    accessibility-role="button"
+                    accessibility-label={name}
+                  >
+                    <text className="label">{name}</text>
                   </view>
-                  <Button label="Open desk" click={() => choose(a.id)} />
-                </view>
-              ))}
-              <HarnessPanel
-                models={locals}
-                config={piConfig}
-                changed={(models, value) => {
-                  setLocals(models);
-                  setPiConfig(value);
-                }}
-                open={() => choose('pi')}
-              />
-              <Retrieval enabled={rag} toggle={toggleRag} />
-              <CloudPanel state={cloud} change={setCloud} choose={choose} />
-              <MailSetup config={mailbox} change={setMailbox} />
-              <text className="heading headingGap">Privacy</text>
-              <text className="sub">
-                Drafts, attachments and history stay in a plain text file on this PC. Switching agents
-                keeps their drafts separate. Send emails the current message and its attachment to the
-                displayed agent. A short instruction requests a reply by email.
-              </text>
-              {locals.length > 1 && (
-                <view>
-                  <text className="heading headingGap">Local models</text>
-                  <text className="hint">
-                    A separate conversation on this device. No subscription is used.
+                ))}
+              </view>
+              {page === 'Models' ? (
+                <ModelPanel models={models} choose={choose} compact={width < 700} accent={accent} />
+              ) : page === 'Preferences' ? (
+                <>
+                  <Preferences
+                    models={models}
+                    motion={motion}
+                    toggle={() => {
+                      void call('motion', { enabled: !motion })
+                        .then(() => animate(!motion))
+                        .catch(() => notify('Could not save motion preference.'));
+                    }}
+                  />
+                  <Retrieval enabled={rag} toggle={toggleRag} />
+                </>
+              ) : (
+                <view className="reveal">
+                  <view className="row">
+                    <text className="hero grow">Your agents</text>
+                    <Button
+                      label={checking ? 'Checking…' : 'Check again'}
+                      click={() => {
+                        if (!checking) detect();
+                      }}
+                    />
+                  </view>
+                  <text className="sub">
+                    Desktop detection shows which apps are installed. To message a personal agent,
+                    connect its email address below.
                   </text>
-                  {locals
-                    .filter((a) => a.id !== 'pi')
-                    .map((a) => (
-                      <view key={a.id} className="row setting">
-                        <text className="body grow" text-maxline="1">
-                          {a.model}
+                  {personal.map((a) => (
+                    <view className="row setting" key={a.id}>
+                      <Icon name={glyph(a.id)} color={ink} />
+                      <view className="grow">
+                        <text className="heading">
+                          {a.name} · {a.model}
                         </text>
-                        <Button label="Open local chat" click={() => choose(a.id)} />
+                        <text className="hint">
+                          {state(a.id)} ·{' '}
+                          {(a.id === 'dot' ? mailbox?.dot : mailbox?.muse) || 'Email not set up'}
+                        </text>
                       </view>
-                    ))}
+                      <Button label="Open desk" click={() => choose(a.id)} />
+                    </view>
+                  ))}
+                  <CloudPanel state={cloud} change={setCloud} choose={choose} />
+                  <MailSetup config={mailbox} change={setMailbox} />
+                  <text className="heading headingGap">Privacy</text>
+                  <text className="sub">
+                    Drafts, attachments and history stay in a plain text file on this PC. Switching
+                    agents keeps their drafts separate. Send emails the current message and its
+                    attachment to the displayed agent. A short instruction requests a reply by
+                    email.
+                  </text>
                 </view>
               )}
             </view>
@@ -1361,6 +1512,7 @@ export function Chat() {
                     </view>
                     {agent && (
                       <view className="end">
+                        {control('copy', 'Copy message', () => copy(turn.prompt))}
                         {control('edit', 'Edit as new', () => {
                           draft.file = turn.file;
                           fill(turn.prompt);
@@ -1368,13 +1520,17 @@ export function Chat() {
                       </view>
                     )}
                     {turn.answers.map((a) => (
-                      <view key={a.agent.id} className="answer">
+                      <view key={a.agent.id} className="answer reveal">
                         <view className="row">
-                          <Icon name={glyph(a.agent.id)} color={accent} />
+                          <Icon
+                            name={glyph(a.agent.id)}
+                            color={accent}
+                            size={a.agent.id === 'pi' ? 26 : 20}
+                          />
                           <text className="heading">{a.agent.name}</text>
                           {a.agent.id === 'pi' && (
                             <text className="hint grow" text-maxline="1">
-                              {a.agent.model}
+                              {displayModel(a.agent.provider, a.agent.model)}
                               {!a.running && a.run?.elapsedMs
                                 ? ' · ' + (a.run.elapsedMs / 1000).toFixed(1) + ' s'
                                 : ''}
@@ -1390,8 +1546,8 @@ export function Chat() {
                         </view>
                         {!!a.run?.omitted && (
                           <text className="hint">
-                            {a.run.omitted} older {a.run.omitted === 1 ? 'turn' : 'turns'} left out of
-                            this reply.
+                            {a.run.omitted} older {a.run.omitted === 1 ? 'turn' : 'turns'} left out
+                            of this reply.
                           </text>
                         )}
                         {!!a.sources?.length && (
@@ -1401,18 +1557,23 @@ export function Chat() {
                         {!!a.retryNotice && <text className="hint">{a.retryNotice}</text>}
                         {!!a.error && <text className="error">{a.error}</text>}
                         {a.running && (
-                          <text className="hint">
-                            {a.run?.phase ||
-                              (a.agent.cloud
-                                ? 'Running in Agent Cloud…'
-                                : a.agent.local
-                                  ? 'Writing…'
-                                  : 'Sending via Gmail…')}
-                          </text>
+                          <view className="row">
+                            <Activity />
+                            <text className="hint">
+                              {a.run?.phase ||
+                                (a.agent.cloud
+                                  ? 'Running in Agent Cloud…'
+                                  : a.agent.local
+                                    ? 'Writing…'
+                                    : 'Sending via Gmail…')}
+                            </text>
+                          </view>
                         )}
                         {a.receipt && !a.text && (
                           <view className="row">
-                            <text className="hint grow">Sent to {a.receipt.to} · Waiting for reply</text>
+                            <text className="hint grow">
+                              Sent to {a.receipt.to} · Waiting for reply
+                            </text>
                             <Button
                               label={mailbox ? 'Check now' : 'Reconnect'}
                               click={() => (mailbox ? void checkMail(true) : panel(true))}
@@ -1467,15 +1628,27 @@ export function Chat() {
                 <view className="spacer" />
               </scroll-view>
             ) : (
-              <view className="grow welcome">
-                <DeskArt muse={muse} dark={dark} />
-                <text className="hero">
-                  {agent?.id === 'pi'
-                    ? 'What shall we work on?'
-                    : agent?.local
-                      ? 'How can I help?'
-                      : 'What can ' + (agent?.name ?? 'I') + ' help with?'}
-                </text>
+              <view
+                className="grow welcome reveal"
+                bindlayoutchange={(event) => setWelcomeHeight(event.detail.height)}
+              >
+                {welcomeHeight >= 130 &&
+                  (dest === 'pi' ? (
+                    <view className="heliosWelcome">
+                      <Icon name="pi" size={welcomeHeight >= 166 ? 76 : 44} />
+                    </view>
+                  ) : (
+                    <DeskArt muse={muse} dark={dark} />
+                  ))}
+                {welcomeHeight >= 66 && (
+                  <text className="hero">
+                    {agent?.id === 'pi'
+                      ? 'What shall we work on?'
+                      : agent?.local
+                        ? 'How can I help?'
+                        : 'What can ' + (agent?.name ?? 'I') + ' help with?'}
+                  </text>
+                )}
               </view>
             )}
             <view className={'column dock ' + (!active.turns.length ? 'startDock' : '')}>
@@ -1484,6 +1657,13 @@ export function Chat() {
                   <text className="hint grow">{notice}</text>
                   <Button label="Dismiss" click={() => notify('')} />
                 </view>
+              )}
+              {picker && agent?.id === 'pi' && (
+                <QuickPicker
+                  models={models}
+                  close={() => showPicker(false)}
+                  manage={() => panel(true, false, 'Models')}
+                />
               )}
               {agent ? (
                 <view className={'composer ' + (focused ? 'focused' : '')}>
@@ -1498,11 +1678,15 @@ export function Chat() {
                       })}
                     </view>
                   )}
-                  <textarea
+                  <NativeText
                     key={active.id + seed}
                     className="compose"
                     disabled={!loaded}
-                    bindfocus={() => focus(true)}
+                    bindfocus={() => {
+                      focus(true);
+                      expand(false);
+                      showPicker(false);
+                    }}
                     bindblur={() => focus(false)}
                     style={{
                       height:
@@ -1510,7 +1694,9 @@ export function Chat() {
                           126,
                           46 +
                             21 *
-                              (draft.text.split('\n').length - 1 + Math.floor(draft.text.length / 78)),
+                              (draft.text.split('\n').length -
+                                1 +
+                                Math.floor(draft.text.length / 78)),
                         ) + 'px',
                     }}
                     default-value={draft.text}
@@ -1518,12 +1704,16 @@ export function Chat() {
                       agent.cloud
                         ? 'Message ' + agent.name
                         : agent.local
-                          ? 'Message ' + agent.model
+                          ? agent.note
+                            ? 'Write a draft for Helios…'
+                            : agent.id === 'pi'
+                              ? 'Message Helios…'
+                              : 'Message ' + displayModel(agent.provider, agent.model)
                           : (recipient ? 'Message ' : 'Write a draft for ') + agent.name + '…'
                     }
                     maxlength={24000}
                     bindinput={(e) => {
-                      if (active.draft !== draft) return;
+                      if (active.draft !== draft || draft.text === e.detail.value) return;
                       draft.text = e.detail.value;
                       remember(active);
                     }}
@@ -1532,24 +1722,70 @@ export function Chat() {
                     {control('attach', 'Attach file', () => void attach())}
                     {width >= 710 && control('books', 'Add from knowledge base', browse)}
                     <view className="row switcher">
-                      {[...(harness ? [harness] : []), ...personal].map((a) => (
-                        <view
-                          key={a.id}
-                          className={'row tab ' + (a.id === dest ? 'selected' : '')}
-                          accessibility-role="button"
-                          accessibility-label={a.name + (a.id === dest ? ', selected' : '')}
-                          bindtap={() => choose(a.id)}
-                        >
-                          <Icon name={glyph(a.id)} size={18} color={a.id === dest ? accent : ink} />
-                          {(width >= 570 || a.id === dest) && <text className="tabLabel">{a.name}</text>}
+                      <view
+                        className="row tab activeAgent"
+                        bindtap={() => {
+                          showPicker(false);
+                          showActions(false);
+                          expand(!expanded);
+                        }}
+                        accessibility-role="button"
+                        accessibility-label={
+                          expanded ? 'Close agent choices' : 'Switch agent, ' + agent.name
+                        }
+                      >
+                        <Icon
+                          name={glyph(agent.id)}
+                          size={agent.id === 'pi' ? 22 : 18}
+                          color={accent}
+                        />
+                        <text className="tabLabel" text-maxline="1" style={{ maxWidth: '90px' }}>
+                          {agent.name}
+                        </text>
+                        <Icon name={expanded ? 'close' : 'caret'} size={13} color={ink} />
+                      </view>
+                      {expanded && (
+                        <view className="row agentChoices">
+                          {[...(harness ? [harness] : []), ...personal]
+                            .filter((a) => a.id !== dest)
+                            .map((a) => (
+                              <view
+                                key={a.id}
+                                className="row tab"
+                                accessibility-role="button"
+                                accessibility-label={'Switch to ' + a.name}
+                                bindtap={() => choose(a.id)}
+                              >
+                                <Icon
+                                  name={glyph(a.id)}
+                                  size={a.id === 'pi' ? 22 : 17}
+                                  color={ink}
+                                />
+                                <text className="tabLabel">{a.name}</text>
+                              </view>
+                            ))}
                         </view>
-                      ))}
+                      )}
                     </view>
                     <view className="grow" />
-                    {width >= 650 &&
+                    {(!expanded || width >= 760) &&
+                      width >= 650 &&
                       !!draft.text.trim() &&
                       control('copy', 'Copy draft', () => copy(draft.text))}
-                    {!agent.local && !agent.cloud && !recipient ? (
+                    {agent.id === 'pi' && !!agent.note && !busy ? (
+                      <view
+                        className="row connect"
+                        accessibility-role="button"
+                        accessibility-label="Choose model"
+                        bindtap={() => {
+                          expand(false);
+                          if (locals.length > 1) showPicker(!picker);
+                          else panel(true, false, 'Models');
+                        }}
+                      >
+                        <text className="connectLabel">Choose model</text>
+                      </view>
+                    ) : !agent.local && !agent.cloud && !recipient ? (
                       <view
                         className="row connect"
                         accessibility-role="button"
@@ -1588,56 +1824,117 @@ export function Chat() {
               ) : (
                 <text className="sub">Archived conversation · Read only</text>
               )}
-              <view
-                className="row status"
-                bindtap={() => {
-                  panel(true);
-                  detect();
-                }}
-              >
-                <text className="hint grow" text-maxline="1">
-                  {info}
+              <view className="row status">
+                {agent?.id === 'pi' ? (
+                  <view
+                    className={'row modelToggle ' + (picker ? 'selected' : '')}
+                    style={{ maxWidth: width > 620 ? '54%' : '65%' }}
+                    accessibility-role="button"
+                    accessibility-label="Pick Helios model"
+                    bindtap={() => {
+                      expand(false);
+                      showActions(false);
+                      showPicker(!picker);
+                    }}
+                  >
+                    <view className={'dotStatus ' + (!agent.note ? 'connected' : '')} />
+                    <text className="hint" text-maxline="1" style={{ flexShrink: 1 }}>
+                      {agent.provider && runtimes[agent.provider].name} ·{' '}
+                      {displayModel(agent.provider, agent.model)}
+                    </text>
+                    <Icon name="caret" color={ink} size={13} />
+                  </view>
+                ) : (
+                  <text className="hint grow" text-maxline="1" bindtap={() => panel(true)}>
+                    {info}
+                  </text>
+                )}
+                {agent?.local && width > 620 && (
+                  <view
+                    className={'row modelToggle ' + (rag ? 'selected' : '')}
+                    accessibility-role="button"
+                    accessibility-label={
+                      rag ? 'Turn off knowledge retrieval' : 'Set up knowledge retrieval'
+                    }
+                    bindtap={() => (rag ? toggleRag() : panel(true, false, 'Preferences'))}
+                  >
+                    <Icon name="books" size={14} color={rag ? accent : ink} />
+                    <text className="hint">{rag ? 'Knowledge on' : 'Knowledge off'}</text>
+                  </view>
+                )}
+                {agent?.id === 'pi' && <view className="grow" />}
+                <text className="hint" text-maxline="1">
+                  {saveState || (writing ? 'On this PC' : '')}
                 </text>
-                <text className="hint">{saveState || (writing ? 'On this PC' : '')}</text>
               </view>
             </view>
             {!active.turns.length && (
               <view className="welcomeSpace">
-                <view className="row starters">
-                  <view
-                    className="row starter"
-                    accessibility-role="button"
-                    accessibility-label="Use knowledge"
-                    bindtap={browse}
-                  >
-                    <Icon name="books" color={ink} size={18} />
-                    <text className="label">Knowledge</text>
+                {dest === 'pi' ? (
+                  <view className="row starters">
+                    {(
+                      [
+                        ['pen', 'Write', 'Help me draft '],
+                        ['note', 'Summarize', 'Summarize the key points of '],
+                        ['code', 'Code', 'Help me write code that '],
+                        ['books', 'Plan', 'Help me plan the following task: '],
+                      ] as const
+                    ).map(([icon, label, prefix]) => (
+                      <view
+                        className="row starter"
+                        key={label}
+                        accessibility-role="button"
+                        accessibility-label={label}
+                        bindtap={() => {
+                          const next = (draft.text ? draft.text + '\n' : '') + prefix;
+                          if (next.length > 24000)
+                            return notify('Shorten the draft to add a starter.');
+                          fill(next);
+                        }}
+                      >
+                        <Icon name={icon} color={ink} size={17} />
+                        <text className="label">{label}</text>
+                      </view>
+                    ))}
                   </view>
-                  <view
-                    className="row starter"
-                    accessibility-role="button"
-                    accessibility-label="Plan a task"
-                    bindtap={() =>
-                      draft.text.length > 23960
-                        ? notify('Shorten the draft to add a starter.')
-                        : fill(
-                            (draft.text ? draft.text + '\n' : '') + 'Help me plan the following task: ',
-                          )
-                    }
-                  >
-                    <Icon name="pen" color={ink} size={18} />
-                    <text className="label">Plan a task</text>
+                ) : (
+                  <view className="row starters">
+                    <view
+                      className="row starter"
+                      accessibility-role="button"
+                      accessibility-label="Use knowledge"
+                      bindtap={browse}
+                    >
+                      <Icon name="books" color={ink} size={18} />
+                      <text className="label">Knowledge</text>
+                    </view>
+                    <view
+                      className="row starter"
+                      accessibility-role="button"
+                      accessibility-label="Plan a task"
+                      bindtap={() =>
+                        draft.text.length > 23960
+                          ? notify('Shorten the draft to add a starter.')
+                          : fill(
+                              (draft.text ? draft.text + '\n' : '') +
+                                'Help me plan the following task: ',
+                            )
+                      }
+                    >
+                      <Icon name="pen" color={ink} size={18} />
+                      <text className="label">Plan a task</text>
+                    </view>
+                    <view
+                      className="row starter"
+                      accessibility-role="button"
+                      accessibility-label="Set up agents"
+                      bindtap={() => panel(true)}
+                    >
+                      <Icon name="cloud" color={ink} size={18} />
+                      <text className="label">Set up agents</text>
+                    </view>
                   </view>
-                  <view
-                    className="row starter"
-                    accessibility-role="button"
-                    accessibility-label="Set up agents"
-                    bindtap={() => panel(true)}
-                  >
-                    <Icon name="cloud" color={ink} size={18} />
-                    <text className="label">Set up agents</text>
-                  </view>
-                </view>
+                )}
               </view>
             )}
           </>

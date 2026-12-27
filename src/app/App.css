@@ -34,7 +34,7 @@
   padding:6px 9px;margin-bottom:4px;display:flex;flex-direction:row;align-items:center;cursor:pointer;
 }
 .manage-row{min-height:48px;}
-.provider-row:hover,.manage-row:hover{background-color:var(--hover);}
+.provider-row:hover,.manage-row:hover{background-color:var(--hover);transition:background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));}
 .selected-row{background-color:var(--selected);}
 .provider-row:focus,.manage-row:focus{border-color:var(--focus);}
 .collapsed-row{height:44px;padding:0;justify-content:center;}
@@ -66,7 +66,7 @@
 .sidebar-footer .action{justify-content:flex-start;background-color:transparent;border-color:transparent;}
 .sidebar-collapsed .sidebar-footer .action{align-self:center;justify-content:center;}
 .action{min-height:36px;padding:7px 12px;border-radius:9px;display:flex;flex-direction:row;align-items:center;justify-content:center;cursor:pointer;border-width:1px;border-color:var(--line);flex-shrink:0;background-color:var(--surface);}
-.action:hover{background-color:var(--hover);}
+.action:hover{background-color:var(--hover);transition:background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));}
 .action:active{background-color:var(--selected);}
 .action:focus{border-color:var(--focus);}
 .compact-action{width:36px;height:36px;padding:0;border-color:transparent;background-color:transparent;}
@@ -76,7 +76,7 @@
 .action-svg+.action-label,.action-glyph+.action-label{margin-left:7px;}
 .primary-action{background-color:var(--focus);border-color:var(--focus);}
 .primary-action .action-label,.primary-action .action-glyph{color:var(--on-focus);}
-.primary-action:hover{background-color:var(--focus);}
+.primary-action:hover{background-color:var(--focus);transition:background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));}
 .selected-action{background-color:var(--selected);border-color:var(--focus);}
 /* Focus must remain distinct from selected and primary action fills. */
 .primary-action:focus{border-color:var(--on-focus);}

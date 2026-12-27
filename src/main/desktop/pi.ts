@@ -72,7 +72,7 @@ export async function pi(
     provider: {
       id: 'helios',
       api: 'openai-completions',
-      baseUrl: baseUrl + '/v1',
+      baseUrl,
       modelId: answer.agent.model,
       ...(answer.sources?.length ? { temperature: 0 } : {}),
     },
@@ -125,7 +125,7 @@ export async function pi(
             answer.text += e.delta;
           } else if (e.type === 'done') {
             if (e.status !== 'done' || !e.answer)
-              reject(Error('PiHarness could not answer. Check the selected Ollama model.'));
+              reject(Error('PiHarness could not answer. Check the selected local model.'));
             else {
               answer.text = e.answer;
               resolve();

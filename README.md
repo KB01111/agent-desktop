@@ -93,7 +93,21 @@ Attach copies a note to the current draft as a text file. Insert appends a promp
 
 ## Helios and local retrieval
 
-Helios starts in the most recent PiHarness conversation. The dev and build scripts compile the pinned Helios PiHarness sidecar. Use Node 22.19+ on PATH and start Ollama with a local chat model. Set AGENT_OLLAMA_PORT to override port 11434. In Accounts & settings, choose a local model and save optional instructions for Helios. Automatic uses AGENT_PI_MODEL when set and otherwise picks the first local chat model. Refresh models after installing a model or starting Ollama. A missing saved model must be replaced explicitly. Preferences are stored in plain text in pi-settings.json. Helios retains recent complete turns within a 16,000-character history budget including the latest question. The current question is passed in full within the sidecar limit. The desktop passes text and conversation history to a separate sidecar for each turn. No host tools or subagents are enabled.
+Helios starts in the most recent PiHarness conversation. The dev and build scripts compile the pinned Helios PiHarness sidecar. Keep Node on PATH. Use **Local models** in the sidebar or **Accounts & settings → Models** to configure your local servers. All connections use 127.0.0.1. Choose **Configure** to save a different port, then **Refresh** after starting a server.
+
+| Runtime | Default chat port | Initial port override | How to connect |
+| --- | --- | --- | --- |
+| Ollama | 11434 | `AGENT_OLLAMA_PORT` | Start Ollama and refresh. |
+| FastFlowLM | 52625 | `FLM_SERVE_PORT` | Start a server or select **Start server** next to an installed model. The app closes the server it starts when you exit. |
+| Lemonade | 13305 | `LEMONADE_PORT` | Start Lemonade Server. Both /v1 and legacy /api/v1 are supported. |
+
+**Hugging Face** offers one-click downloads to the selected runtime’s model store. For Ollama and Lemonade, start the server first and choose a public GGUF from the list or enter `owner/repository:Q4_K_M`. For FastFlowLM, install the `flm` CLI on PATH to browse and download compatible builds. Downloads contact Hugging Face through the runtime. Only one request runs at a time. Stop cancels the app’s request, but a server may continue its own download.
+
+Click the active agent in the composer to reveal Helios, Dot and Muse. Switching keeps each agent’s draft. The chat actions menu lets you rename, copy or delete a conversation locally. Copy chat excludes attachments and unsent drafts.
+
+Select **Use model** to change Helios, or pick an installed model under the composer. **Direct chat** opens a separate conversation for that model. Automatic uses `AGENT_PI_MODEL` for Ollama when set and otherwise picks the first available chat model for the selected runtime. A missing saved model must be replaced explicitly. **Preferences** contains custom instructions and an animations switch. Model settings and instructions are stored in plain text in `pi-settings.json`.
+
+Helios retains recent complete turns within a 16,000-character history budget including the latest question. The current question is passed in full within the sidecar limit. The desktop passes text and conversation history to a separate sidecar for each turn. No host tools or subagents are enabled.
 
 In Knowledge base, enable Local retrieval to include up to three relevant excerpts in local answers. Build index precomputes the vectors. FastFlowLM must be installed with embed-gemma2:740m available. Desktop connects to or starts the loopback embedding service on port 51851 (AGENT_FLM_PORT). LanceDB stores vectors and passage positions under the app data directory. Note changes rebuild the index on next use. Older vector versions may remain on disk. Cloud and email requests only include text and attachments you supply explicitly.
 

@@ -1,4 +1,7 @@
+import type { Ports, Provider } from './models.ts';
 export type Agent = {
+  provider?: Provider;
+  size?: number;
   id: string;
   name: string;
   model: string;
@@ -10,7 +13,12 @@ export type Agent = {
 export type Attachment = { name: string; data: string; image: boolean };
 export type MailSettings = { owner: string; dot: string; muse: string };
 export type MailReceipt = { owner: string; to: string; id: string; replyId?: string };
-export type PiSettings = { model: string; instructions: string };
+export type PiSettings = {
+  provider?: Provider;
+  ports?: Ports;
+  model: string;
+  instructions: string;
+};
 export type RunInfo = {
   phase: string;
   elapsedMs: number;
@@ -32,6 +40,7 @@ export type Thread = {
   id: string;
   updated: number;
   pinned?: boolean;
+  title?: string;
   destination?: string;
   draft?: { text: string; file?: Attachment };
   turns: Turn[];
@@ -76,8 +85,26 @@ export function destination(t: Thread) {
   return t.destination ?? t.turns.at(-1)?.answers[0]?.agent.id ?? 'archive';
 }
 export function titleFor(t: Thread) {
-  return t.turns[0]?.prompt.trim() || t.draft?.text.trim() || t.draft?.file?.name || 'New draft';
+  return (
+    t.title?.trim() ||
+    t.turns[0]?.prompt.trim() ||
+    t.draft?.text.trim() ||
+    t.draft?.file?.name ||
+    'New draft'
+  );
 }
 export function latestFor(threads: Thread[], id: string) {
   return threads.find((t) => destination(t) === id);
+}
+
+// Copy only the text visible in a conversation. Leave out attachments, the draft and mail metadata.
+export function transcript(thread: Thread) {
+  return thread.turns
+    .flatMap((turn) => [
+      'You\n' + turn.prompt,
+      ...turn.answers
+        .filter((answer) => answer.text)
+        .map((answer) => answer.agent.name + '\n' + answer.text),
+    ])
+    .join('\n\n');
 }
