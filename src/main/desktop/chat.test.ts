@@ -114,3 +114,30 @@ test('notes attach as snapshots and prompts append without overwriting existing 
   assert.deepEqual(prepareDraft(prompt, after).draft, { text: 'Question\n\nHello', file: after.file });
   assert.ok(prepareDraft(prompt, { text: 'x'.repeat(24000) }).error);
 });
+
+test('abandoned completed jobs release their slots after the polling window', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    url.endsWith('/api/tags')
+      ? Response.json({ models: [{ name: 'example' }] })
+      : new Response('{"message":{"content":"Hello"},"done":true}\n'),
+  );
+  const host = {
+    directory: '',
+    clipboard: { writeText() {} },
+    dialog: { showOpenDialog: async () => { throw Error(); } },
+  };
+  const { stopAll } = await import('./chat.ts');
+  t.after(stopAll);
+  await chat('pi.refresh', {}, host);
+  const start = (id: string) => chat('start', { id, agent: 'local/example', messages: '[]' }, host);
+  for (let i = 0; i < 12; i++) assert.deepEqual(await start(String(i)), { ok: true });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(59_999);
+  assert.ok('error' in await start('extra'));
+  const collected = await chat('poll', { id: '0' }, host);
+  assert.equal('text' in collected && collected.text, 'Hello');
+  t.mock.timers.tick(1);
+  assert.deepEqual(await chat('poll', { id: '1' }, host), { error: 'Session ended.' });
+  for (let i = 0; i < 12; i++) assert.deepEqual(await start('new-' + i), { ok: true });
+});

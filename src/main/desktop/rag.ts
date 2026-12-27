@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { addAbortListener } from 'node:events';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runtime } from './runtime.ts';
@@ -26,6 +27,7 @@ async function ready(signal: AbortSignal) {
 }
 async function ensure(signal: AbortSignal) {
   if (await ready(signal)) return;
+  signal.throwIfAborted();
   if (!server) {
     const child = spawn('flm', ['serve', model, '--host', '127.0.0.1', '--port', String(port)], {
       windowsHide: true,
@@ -78,10 +80,19 @@ export function passages(items: Entry[]) {
     });
 }
 let queue: Promise<unknown> = Promise.resolve();
-export function retrieve(dir: string, items: Entry[], query: string, signal: AbortSignal) {
+export async function retrieve(dir: string, items: Entry[], query: string, signal: AbortSignal) {
+  signal.throwIfAborted();
   const task = queue.then(() => search(dir, items, query, signal));
   queue = task.catch(() => {});
-  return task;
+  let abortListener: ReturnType<typeof addAbortListener> | undefined;
+  try {
+    return await new Promise<Awaited<typeof task>>((resolve, reject) => {
+      abortListener = addAbortListener(signal, () => reject(signal.reason));
+      void task.then(resolve, reject);
+    });
+  } finally {
+    abortListener?.[Symbol.dispose]();
+  }
 }
 async function search(dir: string, items: Entry[], query: string, signal: AbortSignal) {
   signal.throwIfAborted();

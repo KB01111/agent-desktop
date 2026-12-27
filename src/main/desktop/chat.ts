@@ -1,4 +1,4 @@
-import { createCloud } from './cloud.ts';
+import { CloudCancellationError, createCloud } from './cloud.ts';
 import { pi } from './pi.ts';
 import { retrieve, stopEmbedding } from './rag.ts';
 import { validEntry, type Entry } from '../../shared/library.ts';
@@ -19,7 +19,9 @@ const hub = createCloud();
 const port = process.env.AGENT_OLLAMA_PORT || '11434';
 const local = 'http://127.0.0.1:' + Number(port);
 const agents: Agent[] = [];
-const jobs = new Map<string, { answer: Answer; controller: AbortController }>();
+const completedJobRetentionMs = 60_000;
+type Job = { answer: Answer; controller: AbortController; expiry?: NodeJS.Timeout };
+const jobs = new Map<string, Job>();
 function preferences(directory: string): PiSettings {
   const file = path.join(directory, 'pi-settings.json');
   if (fs.existsSync(file)) {
@@ -130,20 +132,23 @@ async function run(
     }
     answer.error = 'Response interrupted.';
   } catch (e) {
-    answer.error = controller.signal.aborted
-      ? controller.signal.reason === 'timeout'
-        ? 'Timed out after five minutes.'
-        : 'Stopped.'
-      : e instanceof Error &&
-          /^(Start |Save |PiHarness |Run npm |This task|Hosted |Hub request|Cancellation |Reconnect |Provide |No text|Cloud disconnected)/.test(
-            e.message,
-          )
-        ? e.message
-        : agent.cloud
-          ? 'Cloud request failed. Check the hub before retrying.'
-          : rag
-            ? 'Local retrieval or generation failed. Check FastFlowLM and your local model.'
-            : 'Could not complete the request. Check the connection and model.';
+    if (e instanceof CloudCancellationError) answer.error = e.message;
+    else {
+      answer.error = controller.signal.aborted
+        ? controller.signal.reason === 'timeout'
+          ? 'Timed out after five minutes.'
+          : 'Stopped.'
+        : e instanceof Error &&
+            /^(Start |Save |PiHarness |Run npm |This task|Hosted |Hub request|Reconnect |Provide |No text|Cloud disconnected)/.test(
+              e.message,
+            )
+          ? e.message
+          : agent.cloud
+            ? 'Cloud request failed. Check the hub before retrying.'
+            : rag
+              ? 'Local retrieval or generation failed. Check FastFlowLM and your local model.'
+              : 'Could not complete the request. Check the connection and model.';
+    }
   } finally {
     if (answer.run) {
       answer.run.elapsedMs = Date.now() - started;
@@ -156,7 +161,10 @@ async function run(
 export function stopAll() {
   stopEmbedding();
   void hub.manage('cloud.disconnect', {});
-  for (const job of jobs.values()) job.controller.abort();
+  for (const job of jobs.values()) {
+    job.controller.abort();
+    clearTimeout(job.expiry);
+  }
   jobs.clear();
 }
 export async function chat(
@@ -300,8 +308,13 @@ export async function chat(
         return { error: 'Use text attachments with this agent.' };
       const controller = new AbortController(),
         answer = { agent, text: '', running: true };
-      jobs.set(p.id, { controller, answer });
-      void run(host.directory, p.rag === true, agent, messages, answer, controller);
+      const id = p.id;
+      const job: Job = { controller, answer };
+      jobs.set(id, job);
+      void run(host.directory, p.rag === true, agent, messages, answer, controller).finally(() => {
+        if (jobs.get(id) === job)
+          job.expiry = setTimeout(() => jobs.delete(id), completedJobRetentionMs).unref();
+      });
       return { ok: true };
     }
     case 'stop':
@@ -310,7 +323,10 @@ export async function chat(
     case 'poll': {
       const job = jobs.get(p.id);
       if (!job) return { error: 'Session ended.' };
-      if (!job.answer.running) jobs.delete(p.id);
+      if (!job.answer.running) {
+        clearTimeout(job.expiry);
+        jobs.delete(p.id);
+      }
       return { ...job.answer };
     }
     default:

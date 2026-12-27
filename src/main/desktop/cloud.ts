@@ -11,15 +11,23 @@ type Workspace = {
   agentKind: string;
 };
 type Session = { origin: string; token: string; workspaces: Map<string, Workspace> };
+export class CloudCancellationError extends Error {
+  constructor() {
+    super('Cancellation not confirmed. Check the hub for a running task.');
+  }
+}
+
 export function createCloud(request = fetch) {
   let current: Session | undefined;
-  async function api(session: Session, path: string, body?: object) {
+  let generation = 0;
+  async function api(session: Session, path: string, body?: object, signal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(30000);
     const response = await request(session.origin + '/v1/workspaces' + path, {
       method: body ? 'POST' : 'GET',
       headers: { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
       redirect: 'error',
-      signal: AbortSignal.timeout(30000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) throw Error('Hub request failed (' + response.status + ').');
     return (await response.json()) as any;
@@ -41,6 +49,7 @@ export function createCloud(request = fetch) {
   }
   async function manage(method: string, p: any) {
     if (method === 'cloud.disconnect') {
+      generation++;
       current = undefined;
       return status();
     }
@@ -59,9 +68,11 @@ export function createCloud(request = fetch) {
         !p.token?.trim()
       )
         throw Error();
+      generation++;
       session = { origin: u.origin, token: p.token.trim(), workspaces: new Map() };
     }
     if (!session) throw Error();
+    const connection = generation;
     if (method === 'cloud.create') {
       if (
         !['codex', 'claude-code', 'opencode'].includes(p.kind) ||
@@ -83,6 +94,8 @@ export function createCloud(request = fetch) {
       await api(session, '/' + encodeURIComponent(w.id) + '/' + method.slice(6), {});
     }
     const result = await api(session, '');
+    if (connection !== generation || (method !== 'cloud.connect' && session !== current))
+      throw Error('Cloud connection changed.');
     const list = new Map<string, Workspace>();
     for (const w of result.workspaces as Workspace[]) {
       if (w.state === 'destroyed' || !w.ownerId || !w.id) continue;
@@ -110,11 +123,15 @@ export function createCloud(request = fetch) {
       notifyOnComplete: false,
     });
     const target = path + '/' + encodeURIComponent(turn.id);
+    const checkActive = () => {
+      signal.throwIfAborted();
+      if (session !== current) throw Error('Cloud disconnected.');
+    };
     try {
       while (true) {
-        signal.throwIfAborted();
-        if (session !== current) throw Error('Cloud disconnected.');
-        const { turn: t } = await api(session, target);
+        checkActive();
+        const { turn: t } = await api(session, target, undefined, signal);
+        checkActive();
         answer.text = t.output ?? '';
         if (t.status === 'completed') {
           if (!answer.text) answer.error = 'No text returned.';
@@ -132,7 +149,7 @@ export function createCloud(request = fetch) {
       try {
         await api(session, target + '/cancel', {});
       } catch {
-        throw Error('Cancellation not confirmed. Check the hub for a running task.');
+        throw new CloudCancellationError();
       }
       throw e;
     }
