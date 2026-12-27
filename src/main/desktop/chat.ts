@@ -23,12 +23,17 @@ const completedJobRetentionMs = 60_000;
 type Job = { answer: Answer; controller: AbortController; expiry?: NodeJS.Timeout };
 const jobs = new Map<string, Job>();
 let state: Awaited<ReturnType<typeof discover>> | undefined;
-let revision = 0;
+let latestDiscovery: ReturnType<typeof discover>;
 async function refresh(directory: string) {
-  const request = ++revision;
-  const snapshot = await discover(directory);
-  if (request === revision) state = snapshot;
-  return { ...snapshot, ...transferStatus() };
+  latestDiscovery = discover(directory);
+  // Superseded callers must receive the same model list that chat will route to.
+  for (;;) {
+    const request = latestDiscovery;
+    const snapshot = await request;
+    if (request !== latestDiscovery) continue;
+    state = snapshot;
+    return { ...snapshot, ...transferStatus() };
+  }
 }
 function notes(directory: string): Entry[] {
   const file = path.join(directory, 'library.json');

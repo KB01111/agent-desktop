@@ -192,6 +192,10 @@
   }
 }
 
+.modelAction:focus {
+  border-color: var(--accent);
+  border-width: 2px;
+}
 .modelDisabled {
   opacity: 0.55;
   cursor: default;

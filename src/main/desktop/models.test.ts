@@ -20,6 +20,32 @@ const connections: Connections = {
   flm: { port: 52625, online: true, path: '/v1' },
 };
 
+test('a late discovery returns the latest completed model list', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'desk-refresh-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const host = {
+    directory,
+    clipboard: { writeText() {} },
+    dialog: { async showOpenDialog(): Promise<never> { throw Error(); } },
+  };
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (!url.endsWith('/api/tags')) return Response.json({ data: [] });
+    const name = ++calls === 1 ? 'old' : 'new';
+    if (name === 'old') await gate;
+    return Response.json({ models: [{ name }] });
+  });
+  const earlier = chat('pi.refresh', {}, host);
+  const latest = await chat('pi.refresh', {}, host);
+  release();
+  const late = await earlier;
+  assert.ok('agents' in latest && 'agents' in late);
+  assert.equal(latest.agents[1].model, 'new');
+  assert.deepEqual(late.agents, latest.agents);
+});
+
 test('separates duplicate names, filters catalog and remote entries, saves ports and routes SSE', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'desk-models-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -38,8 +64,10 @@ test('separates duplicate names, filters catalog and remote entries, saves ports
     JSON.stringify({ model: '', instructions: 'Be brief.', ports }),
   );
   let request = '';
+  const signals: AbortSignal[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(init.redirect, 'error');
+    if (url.includes(':51113/') && url.endsWith('/models')) signals.push(init.signal!);
     if (url.endsWith('/chat/completions')) {
       request = url;
       return new Response('data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n');
@@ -60,6 +88,8 @@ test('separates duplicate names, filters catalog and remote entries, saves ports
     });
   });
   const state = await chat('load', {}, host);
+  assert.equal(signals.length, 2);
+  assert.notEqual(signals[0], signals[1]);
   assert.ok('agents' in state);
   assert.deepEqual(
     state.agents.map((a) => a.id),

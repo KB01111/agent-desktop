@@ -124,11 +124,14 @@ function Action({
       className={
         'row modelAction ' + (primary ? 'primary ' : '') + (disabled ? 'modelDisabled' : '')
       }
-      bindtap={() => {
-        if (!disabled) tap();
+      bindtap={disabled ? undefined : tap}
+      focusable={!disabled}
+      bindkeydown={(event) => {
+        if (!disabled && !event.repeat && (event.key === 'Enter' || event.key === ' ')) tap();
       }}
-      accessibility-role="button"
-      accessibility-label={label + (detail ? ' ' + detail : '')}
+      accessibility-element={true}
+      accessibility-role={disabled ? undefined : 'button'}
+      accessibility-label={label + (detail ? ' ' + detail : '') + (disabled ? ', unavailable' : '')}
     >
       {icon && <Icon name={icon} color={primary ? '#ffffff' : '#7395c3'} size={16} />}
       <text className={primary ? 'connectLabel' : 'label'}>{label}</text>
@@ -426,7 +429,7 @@ export function ModelPanel({
               tab(name);
               reset();
             }}
-            accessibility-label={name}
+            accessibility-label={name + (section === name ? ', selected' : '')}
             accessibility-role="button"
           >
             <Icon name={name === 'Installed' ? 'layers' : 'download'} color={accent} size={17} />

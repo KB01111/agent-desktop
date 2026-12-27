@@ -1434,7 +1434,7 @@ export function Chat() {
                     className={'row settingsTab grow ' + (page === name ? 'selected' : '')}
                     bindtap={() => navigate(name)}
                     accessibility-role="button"
-                    accessibility-label={name}
+                    accessibility-label={name + (page === name ? ', selected' : '')}
                   >
                     <text className="label">{name}</text>
                   </view>

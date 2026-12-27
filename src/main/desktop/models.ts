@@ -137,11 +137,12 @@ async function probe(provider: Provider, port: number) {
   const base = address(port);
   let prefix = '';
   try {
-    const options = { signal: AbortSignal.timeout(3000), redirect: 'error' as const };
-    let res = await fetch(base + path, options);
+    const probePath = (url: string) =>
+      fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'error' });
+    let res = await probePath(base + path);
     if (provider === 'lemonade' && res.status === 404) {
       prefix = '/api';
-      res = await fetch(base + prefix + path, options);
+      res = await probePath(base + prefix + path);
     }
     if (!res.ok) throw Error();
     const data = (await res.json()) as { models?: RecordItem[]; data?: RecordItem[] };
