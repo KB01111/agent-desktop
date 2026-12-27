@@ -1,6 +1,6 @@
 # Agent Desktop
 
-A personal, Windows-first Lynxtron desktop workspace for ChatGPT/Dot, Muse, Grok and additional configured agent services. The lightweight local shell organizes the providers; the **provider's own web interface** supplies account sign-in, conversations and AI responses. This is not an official provider client and is not a new AI chat backend.
+A Windows-first chat workspace for Helios PiHarness, hosted coding agents, ChatGPT Dot and Meta Muse. The native app owns the composer and history. Connect Gmail to exchange email with your personal agents.
 
 ## Run locally
 
@@ -8,7 +8,7 @@ Requirements: Windows 11 x64, Node.js 24 and npm. The Lynxtron and CEF WebView r
 
 ```powershell
 npm ci
-npm start
+npm run dev
 ```
 
 **Current Windows package blocker:** the official 0.0.35 Windows runtime
@@ -63,21 +63,42 @@ publishes nothing. Preview releases are not marked Latest or Stable and are
 not a signed production distribution or an in-app updater. The Lynxtron fuse
 blocker above still prevents publishing until normal packaging succeeds.
 
-## Redesigned UI gallery
+## Legacy web preview gallery
 
 See the [before/after gallery](docs/screenshots/README.md) for the refined
 workspace, light/dark themes, compact sidebar and structured settings. These
-screenshots are from the actual shared ReactLynx UI in Chromium.
+screenshots are from the separate web preview in Chromium.
 
-## Providers and sign-in
+## Writing desk
 
-- Use the dedicated provider entries to open each service's real HTTPS UI. An unconfigured or unavailable service is not represented as a connected account. The application cannot assert that an authenticated ChatGPT account has an available Dot, Muse or other agent feature.
-- Sign in using the provider's normal first-party UI. The shell should never request your provider password, token or exported browser cookies. Complete MFA or CAPTCHA yourself. Some providers may prohibit embedded CEF sign-in; use the explicit external-browser option in that case. No independent session or chat data is imported from your normal browser.
-- The current web origin matters. Verify it against the provider before entering credentials, and do not enter credentials on unexpected pages. CEF navigation events report page transitions, not a pre-request network security barrier. App-local web storage is not proven to be partitioned per provider; same-origin services can share their browser session. Keep application profile data private.
-- The optional custom service or Buzz workspace is an explicitly configured destination. Buzz is a separate task-handoff and approval boundary, not a replacement chat transport. No automatic chat-history export, cross-agent messaging, cloud account creation or hidden consumer-account wake is implied by opening a page. See [Buzz](https://github.com/KB01111/buzz) for the separate workspace.
+- Switch between Helios, Dot and Muse beside the composer. Each destination retains its own draft. New chat starts a separate entry. Search and pin saved entries in the history column.
+- Accounts & settings checks the current Windows user's registered ChatGPT, ChatGPT Classic and Meta Muse packages and running desktop processes. A running app does not establish an account identity, subscription or messaging channel. No session tokens or browser data are read.
+- In Accounts & settings enter the email on your ChatGPT account and/or the external sender you verified with Muse. Set up [Dot email](https://help.openai.com/en/articles/20001732-set-up-and-use-your-dots-email) and [Muse email](https://www.meta.com/help/superintelligence/1149305437517250/). Copy each full agent address from the official app. Use a dedicated [Google app password](https://support.google.com/mail/answer/185833) if your account permits it. The app verifies Gmail SMTP and read-only IMAP access. The password stays in memory during the session. Disconnect or quit to clear it. Revoke the password at Google to invalidate it.
+- Send creates an email with the current message, optional attachment and a request to reply by email. Each turn has its own subject tag. Follow-ups reference the preceding reply if available. The app checks Gmail Inbox every 30 seconds for the first matching text reply up to 1.5 MB. Messages filtered out of Inbox or missing both the original subject tag and reply header cannot be matched. Use Check now to refresh. Reconnect after restart to resume pending checks. No previous app chats are imported. Gmail and the destination provider process sent material. Mailbox authentication alone does not confirm agent availability.
+- If Ollama is running, its separate local conversations are available from settings. Set AGENT_OLLAMA_PORT for a loopback port other than 11434. Switching to a local conversation never copies a personal draft.
+- History and attachments are stored in plain text in native-chats.json under the app user data directory. Copying a draft puts its text on the Windows clipboard.
+- The legacy web preview remains separate and cannot verify the native message bridge.
 
 ## Verification
 
-The Windows verification workflow runs tests, type checking and native package construction using the lockfile. Package construction and inspection are not proof that the app runs interactively. Provider sign-in, conversation switching, webview security and actual account access must be checked on the installed Windows build using [the acceptance checklist](docs/native-acceptance.md). A failed or skipped gate is not a pass.
+The Windows verification workflow runs tests, type checking and native package construction using the lockfile. Package construction and inspection are not proof that the app runs interactively. Verify presence detection, draft isolation, history restoration and local chat on the installed Windows build. The [legacy checklist](docs/native-acceptance.md) covers the previous webview architecture. A failed or skipped gate is not a pass.
 
 Upstream: [Lynxtron](https://lynxjs.org/lynxtron/) · [CEF WebView](https://lynxjs.org/next/lynxtron/api/%40lynx-js/cef-webview/index.html).
+
+## Knowledge base
+
+Open Knowledge base in the sidebar. Notes and reusable prompts are stored as plain text in the local app data file `library.json`. Import copies a text file of up to 64 KB into the editor for review. The bookmark on a completed reply opens the same editor. Choose Save to keep the item.
+
+Attach copies a note to the current draft as a text file. Insert appends a prompt to the draft. Review the draft before sending. Edits and deletions in the library leave existing draft and conversation copies intact. Automatic retrieval is opt-in and limited to local chats.
+
+## Helios and local retrieval
+
+Helios starts in the most recent PiHarness conversation. The dev and build scripts compile the pinned Helios PiHarness sidecar. Use Node 22.19+ on PATH and start Ollama with a local chat model. Set AGENT_OLLAMA_PORT to override port 11434. In Accounts & settings, choose a local model and save optional instructions for Helios. Automatic uses AGENT_PI_MODEL when set and otherwise picks the first local chat model. Refresh models after installing a model or starting Ollama. A missing saved model must be replaced explicitly. Preferences are stored in plain text in pi-settings.json. Helios retains recent complete turns within a 16,000-character history budget including the latest question. The current question is passed in full within the sidecar limit. The desktop passes text and conversation history to a separate sidecar for each turn. No host tools or subagents are enabled.
+
+In Knowledge base, enable Local retrieval to include up to three relevant excerpts in local answers. Build index precomputes the vectors. FastFlowLM must be installed with embed-gemma2:740m available. Desktop connects to or starts the loopback embedding service on port 51851 (AGENT_FLM_PORT). LanceDB stores vectors and passage positions under the app data directory. Note changes rebuild the index on next use. Older vector versions may remain on disk. Cloud and email requests only include text and attachments you supply explicitly.
+
+## Helios Agent Cloud
+
+In Agent Cloud, enter the HTTPS origin of a running hub and a bearer token issued by that hub. HTTP is allowed for loopback development only. Tokens are held in memory. Use the hub's configured sandbox provider to start a Codex, Claude Code or OpenCode workspace. Hosting can incur costs. Pause workspaces after use. Disconnecting does not destroy or pause them.
+
+A hosted turn sends the current message and any attached text to the selected workspace. The hub controls sandbox permissions and conversation state. The desktop cancels approval-gated turns instead of granting tool permission. PiHarness runs locally, separate from the hub’s coding agents.

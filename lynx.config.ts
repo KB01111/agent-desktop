@@ -34,7 +34,7 @@ export default defineConfig({
     web: {
       source: {
         entry: {
-          main: './src/app/index.tsx',
+          main: './src/app/preview.tsx',
         },
       },
       output: {

@@ -3,3 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 
 /// <reference types="@lynx-js/rspeedy/client" />
+
+declare module '*.svg?raw' {
+  const svg: string;
+  export default svg;
+}
