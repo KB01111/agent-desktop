@@ -56,7 +56,7 @@ export function validPort(port: unknown): port is number {
 }
 export function validCheckpoint(id: string) {
   return (
-    /^[\w][\w-]{0,62}\/[\w][\w.-]{0,95}:(?:[IQ][0-9][A-Z0-9_]{0,15}|F16|BF16)$/i.test(id) &&
+    /^[\w][\w-]{0,62}\/[\w][\w.-]{0,95}:(?:(?:IQ|Q)[0-9][A-Z0-9_]{0,15}|F16|BF16)$/i.test(id) &&
     !id.includes('..')
   );
 }

@@ -44,7 +44,11 @@ export function useModels(call: Call) {
     try {
       const result = await call(method, params);
       if (result.agents) load(result);
-      else track(result.transfer);
+      else {
+        track(result.transfer);
+        if (method === 'models.stop' && result.transfer?.phase === 'done')
+          load(await call('pi.refresh'));
+      }
       report(message);
       return true;
     } catch {
@@ -305,8 +309,9 @@ export function ModelPanel({
               accessibility-role="button"
               accessibility-label={runtimes[key].name + (key === provider ? ', selected' : '')}
               bindtap={() => {
-                pick(key);
                 configure(false);
+                if (key === provider) return;
+                pick(key);
                 reset();
               }}
             >
@@ -426,6 +431,7 @@ export function ModelPanel({
             key={name}
             className={'row modelTab ' + (name === section ? 'activeModelTab' : '')}
             bindtap={() => {
+              if (name === section) return;
               tab(name);
               reset();
             }}

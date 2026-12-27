@@ -122,11 +122,16 @@ test('separates duplicate names, filters catalog and remote entries, saves ports
 
 test('Hugging Face downloads use the selected runtime, verify completion and reject arbitrary input', async (t) => {
   const id = gguf[0].id;
+  const iq = 'bartowski/Llama-3.2-3B-Instruct-GGUF:IQ3_M';
+  for (const quantization of ['F16', 'BF16']) {
+    assert.ok(validCheckpoint('owner/repo:' + quantization));
+  }
   for (const invalid of [
     '../foo:q4',
     'http://evil:Q4_K_M',
     'owner/repo:Q4?x',
     'org/repo/other:Q4',
+    'owner/repo:I3_M',
   ]) {
     assert.equal(validCheckpoint(invalid), false);
     assert.throws(() => startTransfer('ollama', invalid, connections, []));
@@ -139,15 +144,15 @@ test('Hugging Face downloads use the selected runtime, verify completion and rej
     if (seen.length === 2) return Response.json({ status: 'success' });
     return new Response('{"completed":10,"total":20}\n');
   });
-  for (const provider of ['ollama', 'lemonade', 'ollama'] as const) {
-    startTransfer(provider, id, connections, []);
-    assert.throws(() => startTransfer(provider, id, connections, []));
+  for (const [provider, checkpoint] of [['ollama', iq], ['lemonade', id], ['ollama', id]] as const) {
+    startTransfer(provider, checkpoint, connections, []);
+    assert.throws(() => startTransfer(provider, checkpoint, connections, []));
     await wait(25);
     assert.equal(transferStatus().transfer?.phase, seen.length === 3 ? 'failed' : 'done');
   }
   assert.deepEqual(seen[0], [
     'http://127.0.0.1:11434/api/pull',
-    { model: 'hf.co/' + id, stream: true },
+    { model: 'hf.co/' + iq, stream: true },
   ]);
   assert.deepEqual(seen[1], [
     'http://127.0.0.1:13305/v1/pull',
