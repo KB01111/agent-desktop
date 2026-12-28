@@ -1,0 +1,178 @@
+﻿import fs from 'node:fs';
+import path from 'node:path';
+import type { Dialog } from '@lynx-js/lynxtron';
+import type { Answer } from '../../shared/chat.ts';
+export type ActionDialog = Pick<Dialog, 'showOpenDialog'> & Partial<Pick<Dialog, 'showMessageBox'>>;
+
+const tavily = process.env.TAVILY_API_KEY;
+function tool(name: string, description: string, fields: string[]) {
+  return {
+    name,
+    description,
+    readOnly: name !== 'create_file',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: fields,
+      properties: Object.fromEntries(fields.map((key) => [key, { type: 'string' }])),
+    },
+  };
+}
+export const tools = [
+  tool('list_files', 'List text files in the folder selected for this turn.', []),
+  tool('read_file', 'Read a top-level text file in the selected folder. Use a simple filename.', [
+    'filename',
+  ]),
+  tool(
+    'create_file',
+    'After confirmation create a NEW .txt, .md, .csv or .json in the selected folder. Never overwrite.',
+    ['filename', 'content'],
+  ),
+  tool(
+    'web_search',
+    tavily
+      ? 'Search the web using Tavily after confirmation.'
+      : 'Search English Wikipedia after confirmation. Only Wikipedia is available.',
+    ['query'],
+  ),
+];
+
+export async function searchWeb(query: string, signal: AbortSignal, key = tavily) {
+  const options = {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    redirect: 'error' as const,
+  };
+  const res = key
+    ? await fetch('https://api.tavily.com/search', {
+        ...options,
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, max_results: 5, search_depth: 'basic' }),
+      })
+    : await fetch(
+        'https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=' +
+          encodeURIComponent(query),
+        {
+          ...options,
+          headers: { 'User-Agent': 'AgentDesktop/1.0 (https://github.com/KB01111/agent-desktop)' },
+        },
+      );
+  if (!res.ok) throw Error('Search failed');
+  const data = (await res.json()) as { results: unknown[]; query: { search: unknown[] } };
+  const items = (key ? data.results : data.query.search) as {
+    url?: string;
+    title: string;
+    content?: string;
+    snippet?: string;
+    pageid: number;
+  }[];
+  return items.slice(0, 5).flatMap((item) => {
+    const url = key ? item.url : 'https://en.wikipedia.org/?curid=' + item.pageid;
+    if (!url || !/^https?:\/\/[^\s]+$/i.test(url) || url.length > 1000) return [];
+    return [
+      {
+        title: item.title.slice(0, 200),
+        url,
+        excerpt: (item.content ?? item.snippet ?? '').replace(/<[^>]*>/g, '').slice(0, 900),
+      },
+    ];
+  });
+}
+function allowed(name: string) {
+  return (
+    typeof name === 'string' &&
+    /^[a-z0-9_][a-z0-9 _.-]{0,110}\.(txt|md|json|csv)$/i.test(name) &&
+    !/^(con|prn|aux|nul|com\d|lpt\d) *\./i.test(name)
+  );
+}
+export function desktopActions(dialog: ActionDialog, answer: Answer, signal: AbortSignal) {
+  let folder: string | undefined;
+  let declined = false;
+  async function confirm(message: string, detail: string) {
+    signal.throwIfAborted();
+    const result = await dialog.showMessageBox?.({
+      type: 'question',
+      title: 'Agent Desktop',
+      message,
+      detail,
+      buttons: ['Cancel', 'Allow once'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    signal.throwIfAborted();
+    return result?.response === 1;
+  }
+  return async (name: string, args: Record<string, string>) => {
+    signal.throwIfAborted();
+    if (!tools.some((t) => t.name === name)) throw Error('Unknown action');
+    if (name === 'web_search') {
+      const query = args.query?.trim();
+      if (!query || query.length > 300 || /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(query))
+        return { error: 'Use a short single-line query.' };
+      if (
+        !(await confirm(
+          tavily
+            ? 'Send this search to Tavily? API usage may be billed.'
+            : 'Search English Wikipedia for this?',
+          query,
+        ))
+      )
+        return { error: 'Search declined. Do not retry.' };
+      const results = await searchWeb(query, signal);
+      answer.links = [
+        ...(answer.links ?? []),
+        ...results.map(({ title, url }) => ({ title, url })),
+      ];
+      return results;
+    }
+    const file = args.filename;
+    if (name !== 'list_files' && !allowed(file))
+      return { error: 'Use a simple .md, .txt, .csv or .json filename.' };
+    if (!folder && !declined) {
+      const pick = await dialog.showOpenDialog({
+        title: 'Choose a folder for this turn. Helios can list and read its text files.',
+        properties: ['openDirectory'],
+      });
+      signal.throwIfAborted();
+      if (!pick.canceled && pick.filePaths[0]) folder = fs.realpathSync.native(pick.filePaths[0]);
+      else declined = true;
+    }
+    if (!folder) return { error: 'Folder access declined. Do not retry.' };
+    const root = folder;
+    function verify() {
+      signal.throwIfAborted();
+      if (fs.realpathSync.native(root) !== root) throw Error('Folder changed');
+    }
+    verify();
+    if (name === 'list_files')
+      return fs
+        .readdirSync(root, { withFileTypes: true })
+        .filter((f) => f.isFile() && allowed(f.name))
+        .slice(0, 100)
+        .map((f) => f.name);
+    const target = path.join(root, file);
+    if (name === 'create_file') {
+      const text = args.content;
+      if (typeof text !== 'string' || !text || text.length > 4000 || text.includes('\0'))
+        return { error: 'Supply 1 to 4000 text characters.' };
+      if (fs.existsSync(target)) return { error: 'File already exists.' };
+      if (!(await confirm('Create ' + target + '?', text)))
+        return { error: 'Creation declined. Do not retry.' };
+      verify();
+      fs.writeFileSync(target, text, { flag: 'wx' });
+      answer.created = [...(answer.created ?? []), target];
+      return { created: file };
+    }
+    const stat = fs.lstatSync(target);
+    if (
+      !stat.isFile() ||
+      stat.nlink !== 1 ||
+      stat.size > 64000 ||
+      fs.realpathSync.native(target) !== target
+    )
+      return { error: 'Select a regular text file under 64 KB.' };
+    const text = fs.readFileSync(target, 'utf8');
+    answer.files = [...new Set([...(answer.files ?? []), file])];
+    return { file, text };
+  };
+}

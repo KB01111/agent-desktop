@@ -1,0 +1,88 @@
+﻿import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { desktopActions, searchWeb } from './actions.ts';
+import { voice } from './voice.ts';
+import type { Answer } from '../../shared/chat.ts';
+
+test('folder tools constrain reads, require approval and create exclusively', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-files-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  let picks = 0,
+    allow = false;
+  const controller = new AbortController();
+  const answer = {} as Answer;
+  const run = desktopActions(
+    {
+      showOpenDialog: async () => {
+        picks++;
+        return { canceled: false, filePaths: [folder] };
+      },
+      showMessageBox: async () => ({ response: allow ? 1 : 0, checkboxChecked: false }),
+    },
+    answer,
+    controller.signal,
+  );
+  const target = path.join(folder, 'hello.md');
+  for (const filename of [
+    '..\\bad.txt',
+    'C:\\bad.txt',
+    'con.txt',
+    'x.txt:other.md',
+    'x.exe',
+    '.env.txt',
+    'foo/hi.md',
+  ])
+    assert.ok('error' in (await run('read_file', { filename })));
+  assert.equal(picks, 0);
+  const args = { filename: 'hello.md', content: 'Hello' };
+  assert.ok('error' in (await run('create_file', args)));
+  assert.equal(fs.existsSync(target), false);
+  allow = true;
+  assert.deepEqual(await run('create_file', args), { created: 'hello.md' });
+  assert.deepEqual(await run('list_files', {}), ['hello.md']);
+  assert.ok('error' in (await run('create_file', { ...args, content: 'overwrite' })));
+  assert.deepEqual(await run('read_file', args), { file: 'hello.md', text: 'Hello' });
+  assert.equal(picks, 1);
+  fs.linkSync(target, path.join(folder, 'second.txt'));
+  assert.ok('error' in (await run('read_file', args)));
+  controller.abort();
+  await assert.rejects(run('create_file', { filename: 'another.md', content: 'never' }));
+});
+
+test('web queries need approval and only return HTTP sources', async (t) => {
+  let count = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, opts: RequestInit) => {
+    count++;
+    assert.equal(url, 'https://api.tavily.com/search');
+    assert.equal(JSON.parse(String(opts.body)).query, 'test');
+    return Response.json({
+      results: [
+        { title: 'OK', content: '<b>hi</b>', url: 'https://example.com' },
+        { url: 'file:///private' },
+      ],
+    });
+  });
+  const signal = new AbortController().signal;
+  const run = desktopActions(
+    {
+      showOpenDialog: async () => {
+        throw Error();
+      },
+      showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
+    },
+    {} as Answer,
+    signal,
+  );
+  assert.ok('error' in (await run('web_search', { query: 'test' })));
+  assert.equal(count, 0);
+  assert.deepEqual(await searchWeb('test', signal, 'fixture'), [
+    { title: 'OK', url: 'https://example.com', excerpt: 'hi' },
+  ]);
+});
+
+test('speech limits long read-aloud requests without starting playback', async () => {
+  assert.ok('error' in (await voice('speak', 'a'.repeat(12001))));
+});

@@ -587,6 +587,7 @@
   flex-shrink: 0;
 }
 .threadTools {
+  flex-wrap: wrap;
   background-color: var(--sheet);
   border: 1px solid var(--edge);
   margin: 6px 0 10px;
