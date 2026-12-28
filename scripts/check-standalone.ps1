@@ -32,18 +32,20 @@ function Invoke-LauncherButton($Control) {
   $Control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 250
 }
-try {
-  $proc = [Diagnostics.Process]::Start($info)
-  $desktop = [Windows.Automation.AutomationElement]::RootElement
+function Find-LauncherWindow {
   $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
   for ($i=0; $i -lt 80; $i++) {
     Start-Sleep -Milliseconds 150
     $window = $desktop.FindFirst([Windows.Automation.TreeScope]::Children,$match)
-    if ($window -and $window.Current.Name -eq 'Quick Question') {break}
+    if ($window -and $window.Current.Name -eq 'Quick Question') {return $window}
     if ($proc.HasExited) {throw 'Standalone launcher exited'}
   }
+  throw 'Standalone launcher did not appear'
+}
+function Select-LauncherMode([string]$Mode) {
+  $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
   Invoke-LauncherButton (Get-LauncherControl Mode)
-  $option = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,('Quick Question ' + [char]0xb7 + ' API key'))
+  $option = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,($Mode + ' ' + [char]0xb7 + ' API key'))
   $item = $null
   foreach ($popup in $desktop.FindAll([Windows.Automation.TreeScope]::Children,$match)) {
     $item = $popup.FindFirst([Windows.Automation.TreeScope]::Descendants,$option)
@@ -51,6 +53,12 @@ try {
   }
   if (!$item) {throw 'No API key menu entry'}
   Invoke-LauncherButton $item
+}
+try {
+  $proc = [Diagnostics.Process]::Start($info)
+  $desktop = [Windows.Automation.AutomationElement]::RootElement
+  $window = Find-LauncherWindow
+  Select-LauncherMode 'Quick Question'
   $box = (Get-LauncherControl Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
   $box.SetValue('Standalone fixture')
   $accept = $server.AcceptTcpClientAsync()
@@ -84,10 +92,68 @@ try {
   Invoke-LauncherButton (Get-LauncherControl Dismiss)
   if (!$proc.WaitForExit(6000)) {throw 'Standalone launcher did not close'}
   Write-Output 'Standalone launcher, encrypted provider, API key question, answer and exit passed.'
+
+  # A disposable host expires each request while its native dialog is open.
+  # No user input should be necessary to restore the composer.
+  $copy = Join-Path $root 'QuickQuestion.exe'
+  Copy-Item -LiteralPath $info.FileName -Destination $copy
+  $info.FileName = $copy
+  @'
+const fs = require('node:fs');
+const send = data => console.log(JSON.stringify(data));
+require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+  const r = JSON.parse(line);
+  if (r.approval) fs.writeFileSync('late-decision', 'unexpected decision');
+  if (!r.text) return;
+  const kind = r.text === 'exit' ? 'confirm' : r.text;
+  send({id:r.id, approval:r.id, kind, message:'Synthetic test. Do not approve.'});
+  const timer = setInterval(() => {
+    if (!fs.existsSync(r.text + '.expire')) return;
+    clearInterval(timer);
+    if (r.text === 'exit') process.exit(0);
+    send({id:r.id, error:'Expired ' + r.text});
+  }, 50);
+  timer.unref();
+});
+send({show:true});
+'@ | Set-Content -LiteralPath (Join-Path $root 'standalone.cjs') -Encoding ASCII
+  $proc = [Diagnostics.Process]::Start($info)
+  $window = Find-LauncherWindow
+  Select-LauncherMode 'Pi agent'
+  Add-Type 'using System; using System.Runtime.InteropServices; public class PromptOwner { [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd); }'
+  $owner = [IntPtr]$window.Current.NativeWindowHandle
+  foreach ($kind in 'confirm','folder','exit') {
+    (Get-LauncherControl Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($kind)
+    Invoke-LauncherButton (Get-LauncherControl Send)
+    for ($i=0; $i -lt 40 -and [PromptOwner]::IsWindowEnabled($owner); $i++) {Start-Sleep -Milliseconds 100}
+    if ([PromptOwner]::IsWindowEnabled($owner)) {throw "Missing $kind dialog"}
+    New-Item -ItemType File -Path (Join-Path $root "$kind.expire") | Out-Null
+    if ($kind -eq 'exit') {
+      $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
+      $message = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Quick Question stopped. Check Node.js 24 and the companion files.')
+      for ($i=0; $i -lt 40 -and !$alert; $i++) {
+        Start-Sleep -Milliseconds 100
+        foreach ($popup in $desktop.FindAll([Windows.Automation.TreeScope]::Children,$match)) {
+          $label = $popup.FindFirst([Windows.Automation.TreeScope]::Descendants,$message)
+          if ($label) {$alert = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($label); break}
+        }
+      }
+      if (!$alert) {throw 'Approval blocked host exit'}
+      if ($alert.Current.ProcessId -ne $proc.Id -or $alert.Current.ClassName -ne '#32770') {throw 'Expected test host alert'}
+      $alert.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+      break
+    }
+    for ($i=0; $i -lt 40 -and ![PromptOwner]::IsWindowEnabled($owner); $i++) {Start-Sleep -Milliseconds 100}
+    if (![PromptOwner]::IsWindowEnabled($owner)) {throw "Expired $kind dialog still blocking the launcher"}
+    if ((Get-LauncherControl Notice).Current.Name -ne "Expired $kind") {throw 'Missing timeout response'}
+    if (Test-Path -LiteralPath (Join-Path $root 'late-decision')) {throw 'Stale approval sent'}
+  }
+  if (!$proc.WaitForExit(6000)) {throw 'Approval fixture did not close'}
+  Write-Output 'Expired confirmations, folder requests and host exit released the launcher.'
 } finally {
   $server.Stop()
   if ($client) {$client.Dispose()}
-  if ($proc -and !$proc.HasExited) {$proc.Kill(); $proc.WaitForExit()}
+  if ($proc -and !$proc.HasExited) {$proc.Kill(); $proc.WaitForExit(); Start-Sleep -Milliseconds 300}
   $expected = [IO.Path]::GetFullPath($root)
   if ((Resolve-Path -LiteralPath $root).Path -eq $expected -and
       [IO.Path]::GetDirectoryName($expected) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and

@@ -11,7 +11,7 @@ import { once } from 'node:events';
 const root = path.resolve(process.argv[2] || 'dist');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-test-'));
 let calls = 0;
-const server = createServer(async (req, res) => {
+async function respond(req, res) {
   let payload = '';
   for await (const chunk of req) payload += chunk;
   assert.equal(req.headers.authorization, 'Bearer fixture-key');
@@ -45,28 +45,15 @@ const server = createServer(async (req, res) => {
     res.write('data: ' + JSON.stringify(data) + '\n\n');
   }
   res.end('data: [DONE]\n\n');
-});
-let child;
-try {
-  await fs.mkdir(path.join(dir, 'companion'));
-  await fs.mkdir(path.join(dir, 'pi'));
-  for (const name of ['companion/standalone.cjs', 'pi/sidecar.mjs'])
-    await fs.copyFile(path.join(root, name), path.join(dir, name));
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  child = spawn(process.execPath, ['companion/standalone.cjs'], {
-    cwd: dir,
-    windowsHide: true,
-    timeout: 30000,
-    stdio: ['pipe', 'pipe', 'inherit'],
-    env: {
-      LOCALAPPDATA: dir,
-      PATH: process.env.PATH,
-      SystemRoot: process.env.SystemRoot,
-      TEMP: dir,
-      TMP: dir,
-    },
+}
+const failure = Promise.withResolvers();
+const server = createServer((req, res) => {
+  respond(req, res).catch((error) => {
+    failure.reject(error);
+    res.destroy();
   });
-  const closed = once(child, 'close');
+});
+async function exercise(child) {
   const send = (msg) => child.stdin.write(JSON.stringify(msg) + '\n');
   let confirmed = false,
     answered = false;
@@ -85,6 +72,7 @@ try {
         },
       });
     } else if (event.approval) {
+      assert.equal(event.id, 1);
       assert.equal(event.kind, 'confirm');
       assert.match(event.message, /Test task/);
       assert.ok(!event.message.includes('fixture-key'));
@@ -96,11 +84,38 @@ try {
       child.stdin.end();
     }
   }
-  assert.equal((await closed)[0], 0);
   assert.ok(confirmed && answered && calls === 2);
+}
+let child, closed;
+try {
+  await fs.mkdir(path.join(dir, 'companion'));
+  await fs.mkdir(path.join(dir, 'pi'));
+  for (const name of ['companion/standalone.cjs', 'pi/sidecar.mjs'])
+    await fs.copyFile(path.join(root, name), path.join(dir, name));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  child = spawn(process.execPath, ['companion/standalone.cjs'], {
+    cwd: dir,
+    windowsHide: true,
+    timeout: 30000,
+    stdio: ['pipe', 'pipe', 'inherit'],
+    env: {
+      LOCALAPPDATA: dir,
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      TEMP: dir,
+      TMP: dir,
+    },
+  });
+  closed = once(child, 'close');
+  await Promise.race([Promise.all([exercise(child), closed]), failure.promise]);
+  assert.equal(child.exitCode, 0);
   console.log('Isolated standalone host, Pi and Freefall approval passed.');
 } finally {
-  if (child && child.exitCode === null) child.kill();
   server.close();
+  server.closeAllConnections();
+  // Closing stdin lets the host abort Pi before we remove its working directory.
+  if (child?.stdin.writable) child.stdin.end();
+  await closed?.catch(() => {});
   await fs.rm(dir, { force: true, recursive: true, maxRetries: 5 });
 }

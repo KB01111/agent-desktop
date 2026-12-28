@@ -17,8 +17,10 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-class Launcher
+class Launcher : System.Windows.Forms.IWin32Window
 {
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -49,6 +51,8 @@ class Launcher
     readonly TextBox endpoint, model;
     readonly string file;
     readonly IntPtr handle;
+    IntPtr System.Windows.Forms.IWin32Window.Handle { get { return handle; } }
+    bool prompting;
     IntPtr target;
     Profile account;
     int request;
@@ -56,7 +60,7 @@ class Launcher
     BitmapSource image;
     bool busy, selecting, returnAfterAnswer;
     static System.Diagnostics.Process host;
-    static bool exiting;
+    static volatile bool exiting;
     static StreamReader input;
     static StreamWriter output;
     T Get<T>(string name) where T : FrameworkElement { return (T)panel.FindName(name); }
@@ -146,16 +150,35 @@ class Launcher
             while (!exiting && (line = input.ReadLine()) != null)
             {
                 var reply = Json().Deserialize<Reply>(line);
-                panel.Dispatcher.Invoke(new Action(() => Receive(reply)));
+                // Native dialogs pump the UI queue. Keep reading the pipe so a
+                // timeout or EOF can close a prompt while it is still open.
+                panel.Dispatcher.BeginInvoke(new Action(() => Receive(reply)));
             }
         }
         catch (IOException) { }
         catch (OperationCanceledException) { }
         if (exiting) return;
         panel.Dispatcher.BeginInvoke(new Action(() => {
-            if (host != null && !exiting) MessageBox.Show("Quick Question stopped. Check Node.js 24 and the companion files.", "Quick Question");
-            Application.Current.Shutdown();
+            if (exiting) return;
+            exiting = true;
+            if (prompting) CloseApproval();
+            else HostStopped();
         }));
+    }
+
+    void HostStopped()
+    {
+        if (host != null) MessageBox.Show(panel, "Quick Question stopped. Check Node.js 24 and the companion files.", "Quick Question");
+        Application.Current.Shutdown();
+    }
+
+    void CloseApproval()
+    {
+        if (!prompting) return;
+        const uint GW_ENABLEDPOPUP = 6, GW_OWNER = 4, WM_CLOSE = 0x10;
+        var popup = GetWindow(handle, GW_ENABLEDPOPUP);
+        if (popup != IntPtr.Zero && popup != handle && GetWindow(popup, GW_OWNER) == handle)
+            PostMessage(popup, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
     }
 
     Launcher(string directory)
@@ -419,10 +442,12 @@ class Launcher
     }
     void Cancel()
     {
+        CloseApproval();
         Write(new { mode = "Cancel" }); request++; busy = false; Refresh(); Notice("Stopped.");
     }
     void Reset()
     {
+        CloseApproval();
         Write(new { mode = "Reset" }); request++; busy = false;
         Get<StackPanel>("Messages").Children.Clear(); Settings(false);
         AutomationProperties.SetName(Get<ScrollViewer>("Answers"), "");
@@ -458,21 +483,38 @@ class Launcher
         if (returnAfterAnswer) panel.Hide();
         Detach(); Refresh(); Notice(mode == "Live" ? "Freefall running · Esc twice to stop" : mode + " working…");
     }
-    void Receive(Reply reply)
+    void Approve(Reply reply)
     {
-        if (reply.approval != 0 && host != null)
+        if (!busy || reply.id != request || mode != "Pi" || prompting)
         {
-            string decision = "";
-            if (busy && reply.kind == "confirm" &&
-                MessageBox.Show(panel, reply.message, "Allow once?", MessageBoxButton.YesNo,
-                    MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            Write(new { approval = reply.approval, decision = "" });
+            return;
+        }
+        string decision = "";
+        prompting = true;
+        try
+        {
+            if (reply.kind == "confirm" &&
+                MessageBox.Show(panel, reply.message, "Allow once?", MessageBoxButton.OKCancel,
+                    MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK)
                 decision = "allow";
-            if (busy && reply.kind == "folder")
+            if (reply.kind == "folder")
             {
                 using (var picker = new System.Windows.Forms.FolderBrowserDialog { Description = reply.message })
-                    if (picker.ShowDialog() == System.Windows.Forms.DialogResult.OK) decision = picker.SelectedPath;
+                    if (picker.ShowDialog(this) == System.Windows.Forms.DialogResult.OK) decision = picker.SelectedPath;
             }
+        }
+        finally { prompting = false; }
+        if (exiting) HostStopped();
+        else if (busy && reply.id == request)
             Write(new { approval = reply.approval, decision = decision });
+    }
+    void Receive(Reply reply)
+    {
+        if (exiting) return;
+        if (reply.approval != 0 && host != null)
+        {
+            Approve(reply);
             return;
         }
         if (reply.show)
@@ -483,6 +525,7 @@ class Launcher
         }
         if (reply.id != request || !busy) return;
         busy = false;
+        CloseApproval();
         if (returnAfterAnswer) Show();
         if (!String.IsNullOrEmpty(reply.error)) { Notice(reply.error); Refresh(); return; }
         Notice(null);

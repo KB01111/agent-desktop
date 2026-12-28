@@ -120,7 +120,7 @@ export function connectPanel(
     if (!closed) output.write(JSON.stringify(msg) + '\n');
   };
   const confirmations = new Map<number, (response: string) => void>();
-  const requestApproval = (kind: string, message: string, signal: AbortSignal) => {
+  const requestApproval = (id: number, kind: string, message: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const approval = ++sequence;
     return new Promise<string>((resolve) => {
@@ -134,13 +134,14 @@ export function connectPanel(
       }
       confirmations.set(approval, finish);
       signal.addEventListener('abort', decline, { once: true });
-      send({ approval, kind, message });
+      send({ id, approval, kind, message });
     });
   };
-  function localDialogs(signal: AbortSignal): ActionDialog {
+  function localDialogs(id: number, signal: AbortSignal): ActionDialog {
     return {
       async showOpenDialog() {
         const selected = await requestApproval(
+          id,
           'folder',
           'Choose a folder for this turn. Pi can read its text files.',
           signal,
@@ -151,6 +152,7 @@ export function connectPanel(
         const allow =
           'message' in options &&
           (await requestApproval(
+            id,
             'confirm',
             options.message + '\n\n' + (options.detail ?? ''),
             signal,
@@ -208,7 +210,7 @@ export function connectPanel(
         r,
         history,
         directory,
-        dialog ?? localDialogs(job.signal),
+        dialog ?? localDialogs(r.id, job.signal),
         job.signal,
       );
       job.signal.throwIfAborted();
