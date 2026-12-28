@@ -18,6 +18,7 @@ type Request = {
   image?: string;
   context?: string;
   profile: Profile;
+  freefallProfile?: Profile;
 };
 
 export async function answerQuestion(
@@ -36,10 +37,11 @@ export async function answerQuestion(
       return { text: await askProvider(r.profile, { ...input, image: r.image }, signal) };
     return { text: await quickQuestion(JSON.stringify(input), r.image, signal) };
   }
-  const p = profile(r.profile);
+  const desktop = profile(r.freefallProfile ?? r.profile);
   if (r.mode === 'Preview' || r.mode === 'Live')
-    return { text: await runFreefall(p, r.text, r.mode === 'Live', signal) };
+    return { text: await runFreefall(desktop, r.text, r.mode === 'Live', signal) };
   if (r.mode !== 'Pi') throw Error('Unknown mode.');
+  const p = profile(r.profile);
   const answer: Answer = {
     agent: { id: 'pi', name: 'Pi', model: p.model, local: false },
     text: '',
@@ -54,7 +56,7 @@ export async function answerQuestion(
     signal,
     '',
     [],
-    desktopActions(dialog, answer, signal, {}, p),
+    desktopActions(dialog, answer, signal, {}, desktop),
     p,
   );
   return { text: answer.text };

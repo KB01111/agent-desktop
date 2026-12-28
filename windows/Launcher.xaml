@@ -89,8 +89,7 @@
         </StackPanel>
       </Grid>
       <StackPanel Name="Settings" Visibility="Collapsed" Margin="5,12,5,8">
-        <TextBlock FontWeight="SemiBold" Text="API provider" FontSize="17"/>
-        <TextBlock Text="Use a tool-capable model for Pi and a vision model for Freefall." Margin="0,4,0,10"/>
+        <Button Name="Saved" HorizontalContentAlignment="Left" Margin="0,0,0,5" ToolTip="Switch chat profile or add a new one"/>
         <TextBlock Name="ProviderLabel" Text="Provider" Margin="0,0,0,3"/>
         <ComboBox Name="Vendor" AutomationProperties.Name="Provider" AutomationProperties.LabeledBy="{Binding ElementName=ProviderLabel}" Foreground="{StaticResource Ink}">
           <ComboBox.Template>
@@ -141,9 +140,10 @@
         <TextBox Name="Model" AutomationProperties.Name="Model ID"/>
         <TextBlock Text="API key" Margin="0,8,0,3"/>
         <PasswordBox Name="Secret" Background="#B0121419" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Edge}" CaretBrush="{StaticResource Accent}" Padding="6,4" AutomationProperties.Name="API key"/>
-        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,8" Text="Saved with Windows encryption for this account. Replace the key when changing providers. Gemini Quick Question uses your separate Google sign-in through agy login."/>
+        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6" Text="Leave blank to reuse this profile’s key or connect locally without a key. Windows encrypts saved profiles. Pi needs tools and Freefall needs vision."/>
+        <Button Name="Vision" HorizontalContentAlignment="Left" Margin="0,0,0,6" ToolTip="Choose a saved profile for Freefall screenshots and control"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Name="Forget" Content="Forget key" Foreground="#FFAC95"/>
+          <Button Name="Forget" Content="Forget profile" Foreground="#FFAC95"/>
           <Button Name="Back" Content="Cancel" Margin="8,0"/>
           <Button Name="Save" Content="Save provider" Background="{StaticResource Accent}" Foreground="#10223B" Padding="15,6"/>
         </StackPanel>

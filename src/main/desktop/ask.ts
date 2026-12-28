@@ -36,7 +36,7 @@ export async function askProvider(account: Profile, input: Question, signal: Abo
   if (anthropic) {
     headers['x-api-key'] = key;
     headers['anthropic-version'] = '2023-06-01';
-  } else headers.Authorization = 'Bearer ' + key;
+  } else if (key) headers.Authorization = 'Bearer ' + key;
   const content = messageContent(input, anthropic);
   const result = await fetch(url + path, {
     method: 'POST',
@@ -69,5 +69,5 @@ export async function askProvider(account: Profile, input: Question, signal: Abo
     : data.choices?.[0]?.message?.content;
   if (typeof reply !== 'string' || !reply.trim() || reply.length > 100000)
     throw Error('Provider request failed. Try a shorter question or a different model.');
-  return reply.trim().replaceAll(key, '[redacted]');
+  return key ? reply.trim().replaceAll(key, '[redacted]') : reply.trim();
 }
