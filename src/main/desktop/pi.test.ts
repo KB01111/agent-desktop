@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chat } from './chat.ts';
-import { piContext } from './pi.ts';
+import { piContext, searchNotes } from './pi.ts';
 
 test('PiHarness preserves the latest request and drops incomplete and older turns first', () => {
   const result = piContext(
@@ -63,4 +63,36 @@ test('PiHarness settings survive refresh and never silently switch a missing sel
   assert.ok('preferences' in restored);
   assert.deepEqual(restored.preferences, settings);
   assert.equal(restored.agents[0].note, undefined);
+});
+
+test('agent search limits excerpts to relevant notes and never returns reusable prompts', () => {
+  const note = {
+    id: '1',
+    kind: 'note' as const,
+    title: 'Field',
+    body: 'x'.repeat(2000) + 'Orchard' + 'y'.repeat(3000),
+  };
+  const hits = searchNotes(
+    [{ ...note, kind: 'prompt', title: 'Private' }, ...Array(9).fill(note)],
+    ' orchard ',
+  );
+  assert.equal(hits.length, 4);
+  assert.equal(hits[0].title, 'Field');
+  assert.match(hits[0].excerpt, /Orchard/);
+  assert.equal(hits[0].excerpt.length, 1200);
+  assert.deepEqual(searchNotes([note], 'missing'), []);
+  assert.throws(() => searchNotes([note], ' '));
+  assert.throws(() => searchNotes([note], 'x'.repeat(161)));
+});
+
+test('agent search locates excerpts after characters that expand in lowercase', () => {
+  const note = {
+    id: '1',
+    kind: 'note' as const,
+    title: 'Field',
+    body: 'İ'.repeat(2000) + 'Orchard',
+  };
+  assert.deepEqual(searchNotes([note], 'orchard'), [
+    { title: 'Field', excerpt: 'İ'.repeat(350) + 'Orchard' },
+  ]);
 });

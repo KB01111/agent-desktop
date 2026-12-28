@@ -1,3 +1,5 @@
+import { voice, stopVoice } from './voice.ts';
+import { desktopActions, type ActionDialog } from './actions.ts';
 import { CloudCancellationError, createCloud } from './cloud.ts';
 import {
   address,
@@ -13,7 +15,7 @@ import { retrieve, stopEmbedding } from './rag.ts';
 import { validEntry, type Entry } from '../../shared/library.ts';
 import { mail } from './mail.ts';
 import { detect } from './detect.ts';
-import type { Clipboard, Dialog } from '@lynx-js/lynxtron';
+import type { Clipboard } from '@lynx-js/lynxtron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { streamChunk, type Agent, type Message, type Answer } from '../../shared/chat.ts';
@@ -42,6 +44,8 @@ function notes(directory: string): Entry[] {
 async function run(
   directory: string,
   rag: boolean,
+  agentMode: boolean,
+  dialog: ActionDialog,
   agent: Agent,
   messages: Message[],
   answer: Answer,
@@ -49,7 +53,8 @@ async function run(
 ) {
   const connection = agent.provider && state?.connections[agent.provider];
   const started = Date.now();
-  const timer = setTimeout(() => controller.abort('timeout'), 300000);
+  const multiStep = agent.id === 'pi' && agentMode;
+  const timer = setTimeout(() => controller.abort('timeout'), multiStep ? 900000 : 300000);
   if (agent.id === 'pi')
     answer.run = { phase: rag ? 'Searching notes…' : 'Starting PiHarness…', elapsedMs: 0 };
   try {
@@ -80,6 +85,8 @@ async function run(
         answer,
         controller.signal,
         preferences(directory).instructions,
+        agentMode ? notes(directory) : undefined,
+        agentMode ? desktopActions(dialog, answer, controller.signal) : undefined,
       );
     const ollama = agent.provider === 'ollama';
     const res = await fetch(ollama ? local + '/api/chat' : base + '/chat/completions', {
@@ -115,7 +122,9 @@ async function run(
     else {
       answer.error = controller.signal.aborted
         ? controller.signal.reason === 'timeout'
-          ? 'Timed out after five minutes.'
+          ? multiStep
+            ? 'Agent timed out after fifteen minutes.'
+            : 'Timed out after five minutes.'
           : 'Stopped.'
         : e instanceof Error &&
             /^(Start |Save |PiHarness |Run npm |This task|Hosted |Hub request|Reconnect |Provide |No text|Cloud disconnected)/.test(
@@ -134,10 +143,13 @@ async function run(
       answer.run.phase = '';
     }
     clearTimeout(timer);
+    // Expire any folder or confirmation dialog still outstanding after the sidecar exits.
+    if (multiStep) controller.abort();
     answer.running = false;
   }
 }
 export function stopAll() {
+  stopVoice();
   stopLocalServer();
   stopTransfer();
   stopEmbedding();
@@ -154,9 +166,17 @@ export async function chat(
   host: {
     directory: string;
     clipboard: Pick<Clipboard, 'writeText'>;
-    dialog: Pick<Dialog, 'showOpenDialog'>;
+    dialog: ActionDialog;
   },
 ) {
+  if (method === 'voice.stop') {
+    stopVoice();
+    return { ok: true };
+  }
+  if (method === 'voice.speak' || method === 'voice.listen') {
+    const result = await (method === 'voice.listen' ? voice('listen') : voice('speak', p.text));
+    return 'error' in result ? result : { transcript: result.text };
+  }
   if (method.startsWith('cloud.')) return hub.manage(method, p);
   if (method === 'rag.index') {
     try {
@@ -304,7 +324,16 @@ export async function chat(
       const id = p.id;
       const job: Job = { controller, answer };
       jobs.set(id, job);
-      void run(host.directory, p.rag === true, agent, messages, answer, controller).finally(() => {
+      void run(
+        host.directory,
+        p.rag === true,
+        p.agentMode === true,
+        host.dialog,
+        agent,
+        messages,
+        answer,
+        controller,
+      ).finally(() => {
         if (jobs.get(id) === job)
           job.expiry = setTimeout(() => jobs.delete(id), completedJobRetentionMs).unref();
       });

@@ -1,6 +1,7 @@
 import { prepareDraft, validEntry, type Entry } from '../shared/library.ts';
 import { useEffect, useRef, useState } from '@lynx-js/react';
 import {
+  branchThread,
   context,
   personal,
   latestFor,
@@ -22,15 +23,17 @@ function call(method: string, params: Record<string, unknown> = {}): Promise<any
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(Error()),
-      method === 'rag.index' || method === 'models.serve'
-        ? 300000
-        : method.startsWith('cloud.')
-          ? 70000
-          : method === 'attach' || method === 'library.import'
-            ? 300000
-            : method.startsWith('mail.')
-              ? 90000
-              : 12000,
+      method.startsWith('voice.')
+        ? 910000
+        : method === 'rag.index' || method === 'models.serve'
+          ? 300000
+          : method.startsWith('cloud.')
+            ? 70000
+            : method === 'attach' || method === 'library.import'
+              ? 300000
+              : method.startsWith('mail.')
+                ? 90000
+                : 12000,
     );
     NativeModules.bridge.call(method, params, (r: any) => {
       clearTimeout(timer);
@@ -591,6 +594,7 @@ function ConversationTools({
   rename,
   copy,
   remove,
+  archive,
   close,
   ink,
 }: {
@@ -599,6 +603,7 @@ function ConversationTools({
   rename: (name: string) => void;
   copy: () => void;
   remove: () => void;
+  archive: () => void;
   close: () => void;
   ink: string;
 }) {
@@ -640,6 +645,7 @@ function ConversationTools({
           <>
             {item('edit', 'Rename', () => change('rename'))}
             {!!thread.turns.length && item('copy', 'Copy chat', copy)}
+            {!busy && item('books', thread.archived ? 'Restore' : 'Archive', archive)}
             {!busy && item('trash', 'Delete', () => change('delete'))}
             <view className="grow" />
             <view
@@ -817,6 +823,7 @@ export function Chat() {
     [editor, setEditor] = useState<Entry>();
   const [cloudPage, showCloud] = useState(false);
   function panel(value: boolean, cloudOnly = false, section = 'Accounts') {
+    if (value) silence();
     expand(false);
     showPicker(false);
     showActions(false);
@@ -826,6 +833,7 @@ export function Chat() {
     setSettings(value);
   }
   function browse() {
+    silence();
     expand(false);
     showActions(false);
     showPicker(false);
@@ -835,7 +843,7 @@ export function Chat() {
     focus(false);
   }
   function addToDraft(item: Entry) {
-    if (!loaded || !agent) return 'Open a writable chat first.';
+    if (!loaded || !agent || active.archived) return 'Open a writable chat first.';
     const result = prepareDraft(item, draft);
     if (!result.draft) return result.error;
     active.draft = result.draft;
@@ -849,6 +857,8 @@ export function Chat() {
     );
     return '';
   }
+  const [archived, showArchived] = useState(false);
+  const [confirmTools, askTools] = useState(false);
   const [query, search] = useState(''),
     [notice, notify] = useState(''),
     [focused, focus] = useState(false),
@@ -931,6 +941,7 @@ export function Chat() {
     const prior = active.turns.at(-1)?.answers[0]?.receipt;
     const turn = { prompt: draft.text.trim(), file: draft.file, answers: [answer] };
     active.turns.push(turn);
+    silence();
     active.draft = { text: '' };
     reset((n) => n + 1);
     remember(active);
@@ -1012,8 +1023,43 @@ export function Chat() {
     rows.current = t.turns.length || t.draft?.text.trim() || t.draft?.file ? [t, ...rest] : rest;
     save();
   }
+  const [speech, setSpeech] = useState('');
+  const recording = useRef('');
+  function silence() {
+    if (!recording.current) return;
+    recording.current = '';
+    setSpeech('');
+    void call('voice.stop').catch(() => notify('Unable to stop voice.'));
+  }
+  async function talk(text?: string) {
+    if (recording.current) return;
+    const token = uid();
+    recording.current = token;
+    setSpeech(text ? 'Reading aloud' : 'Listening');
+    notify('');
+    try {
+      const result = await call(text ? 'voice.speak' : 'voice.listen', text ? { text } : {});
+      if (recording.current !== token) return;
+      if (result.error) notify(result.error);
+      else if (!text && result.transcript && active.draft === draft && !active.archived) {
+        const next = [draft.text.trimEnd(), result.transcript].filter(Boolean).join(' ');
+        if (next.length <= 24000) fill(next);
+        else notify('Draft full. Dictation: ' + result.transcript);
+      }
+    } catch {
+      notify('Windows speech unavailable.');
+    } finally {
+      if (recording.current === token) {
+        recording.current = '';
+        setSpeech('');
+      }
+    }
+  }
   function open(t: Thread) {
-    last.current[dest] = active;
+    silence();
+    if (!active.archived) last.current[dest] = active;
+    askTools(false);
+    showArchived(!!t.archived);
     activate(t);
     panel(false);
     notify('');
@@ -1027,6 +1073,25 @@ export function Chat() {
       return;
     }
     open(last.current[id] ?? latestFor(rows.current, id) ?? blank(id));
+  }
+  function archiveConversation() {
+    if (active.turns.some((t) => t.answers.some((a) => a.running))) return;
+    active.archived = !active.archived;
+    if (active.archived) {
+      open(latestFor(rows.current, dest) ?? blank(agent?.id ?? 'pi'));
+      delete last.current[dest];
+    } else open(active);
+    save();
+  }
+  function branch(index: number, edit: boolean) {
+    const next = branchThread(active, index, edit, uid());
+    open(next);
+    remember(next);
+    notify(
+      edit
+        ? 'Edit your message below. The original chat is unchanged.'
+        : 'Branched into a new chat.',
+    );
   }
   function removeConversation() {
     if (busy || active.turns.some((t) => t.answers.some((a) => a.running))) return;
@@ -1042,6 +1107,7 @@ export function Chat() {
       .catch(() => notify('Copy failed'));
   }
   function fill(text: string) {
+    if (active.archived) return;
     expand(false);
     draft.text = text;
     reset((n) => n + 1);
@@ -1057,7 +1123,7 @@ export function Chat() {
         notify('Choose a text file for this agent.');
         return;
       }
-      if (result.file && active.draft === draft) {
+      if (result.file && active.draft === draft && !active.archived) {
         draft.file = result.file;
         remember(active);
       }
@@ -1074,6 +1140,7 @@ export function Chat() {
       const start = await call('start', {
         id: job,
         rag: rag && answer.agent.local,
+        agentMode: thread.agentMode === true,
         agent: answer.agent.id,
         messages: JSON.stringify(messages),
       });
@@ -1081,13 +1148,26 @@ export function Chat() {
         answer.error = start.error;
         return;
       }
+      let lastStatus = '';
       while (answer.running) {
         await new Promise((resolve) => setTimeout(resolve, 110));
         const part = await call('poll', { id: job });
+        const status = JSON.stringify([
+          part.run,
+          part.links,
+          part.sources,
+          part.files,
+          part.created,
+        ]);
+        if (part.running && part.text === answer.text && status === lastStatus) continue;
+        lastStatus = status;
         answer.text = part.text ?? answer.text;
         if (part.agent) answer.agent = part.agent;
         answer.run = part.run;
         answer.sources = part.sources;
+        answer.files = part.files;
+        answer.created = part.created;
+        answer.links = part.links;
         answer.error = part.error;
         answer.running = !!part.running;
         update();
@@ -1101,6 +1181,7 @@ export function Chat() {
       if (previous && answer.error) {
         const reason = answer.error;
         Object.assign(answer, previous, {
+          created: answer.created?.length ? answer.created : previous.created,
           error: undefined,
           retryNotice: 'Previous reply kept. ' + reason,
         });
@@ -1110,6 +1191,7 @@ export function Chat() {
   }
   function send() {
     expand(false);
+    askTools(false);
     if (agent?.id === 'pi' && agent.note) {
       notify(agent.note);
       return;
@@ -1125,6 +1207,7 @@ export function Chat() {
       return;
     const answer = { agent, text: '', running: true };
     active.turns.push({ prompt: draft.text.trim(), file: draft.file, answers: [answer] });
+    silence();
     active.draft = { text: '' };
     reset((n) => n + 1);
     remember(active);
@@ -1148,15 +1231,17 @@ export function Chat() {
     );
     return () => clearTimeout(timer);
   }, [active.id, active.turns.length, busy, settings, library]);
-  const matches = rows.current.filter((t) =>
-    [
-      titleFor(t),
-      t.draft?.text,
-      ...t.turns.flatMap((v) => [v.prompt, ...v.answers.map((a) => a.text)]),
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const matches = rows.current.filter(
+    (t) =>
+      !!t.archived === archived &&
+      [
+        titleFor(t),
+        t.draft?.text,
+        ...t.turns.flatMap((v) => [v.prompt, ...v.answers.map((a) => a.text)]),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
   const state = (id: string) =>
     checking
@@ -1248,11 +1333,22 @@ export function Chat() {
               <text className="rowHint">{Math.max(0, locals.length - 1)}</text>
             )}
           </view>
+          {(archived || rows.current.some((t) => t.archived)) && (
+            <view
+              className="row libraryLink"
+              accessibility-role="button"
+              accessibility-label={archived ? 'Back to history' : 'View archive'}
+              bindtap={() => showArchived(!archived)}
+            >
+              <Icon name="books" color="#dedede" />
+              <text className="rowTitle">{archived ? 'Back to history' : 'Archived chats'}</text>
+            </view>
+          )}
           <view className="row searchBox">
             <Icon name="search" color={dark ? '#bcbcbc' : '#adbace'} />
             <NativeInput
               className="search grow"
-              placeholder="Search history"
+              placeholder={archived ? 'Search archive' : 'Search history'}
               accessibility-label="Search history"
               default-value={query || undefined}
               bindinput={(e) => search(e.detail.value)}
@@ -1396,6 +1492,7 @@ export function Chat() {
             key={active.id}
             close={() => showActions(false)}
             remove={removeConversation}
+            archive={archiveConversation}
             copy={() => {
               copy(transcript(active));
               showActions(false);
@@ -1500,7 +1597,13 @@ export function Chat() {
           </scroll-view>
         ) : (
           <>
-            {active.turns.length ? (
+            {active.archived && (
+              <view className="row">
+                <text className="hint grow">Archived chat</text>
+                <Button label="Restore" click={archiveConversation} />
+              </view>
+            )}
+            {active.turns.length || active.archived ? (
               <scroll-view className="grow" id="history" scroll-orientation="vertical">
                 {active.turns.map((turn, i) => (
                   <view className="column turn" key={i}>
@@ -1510,13 +1613,18 @@ export function Chat() {
                         {turn.prompt}
                       </text>
                     </view>
-                    {agent && (
+                    {agent && !active.archived && (
                       <view className="end">
                         {control('copy', 'Copy message', () => copy(turn.prompt))}
-                        {control('edit', 'Edit as new', () => {
-                          draft.file = turn.file;
-                          fill(turn.prompt);
-                        })}
+                        {agent.local &&
+                        turn.answers.some((a) => a.agent.local && a.agent.id === dest) ? (
+                          <Button label="Edit in branch" click={() => branch(i, true)} />
+                        ) : (
+                          control('edit', 'Edit as new', () => {
+                            draft.file = turn.file;
+                            fill(turn.prompt);
+                          })
+                        )}
                       </view>
                     )}
                     {turn.answers.map((a) => (
@@ -1544,12 +1652,36 @@ export function Chat() {
                             </text>
                           )}
                         </view>
+                        {!!a.run?.tools?.length && (
+                          <text className="hint">Tools: {a.run.tools.join(' / ')}</text>
+                        )}
                         {!!a.run?.omitted && (
                           <text className="hint">
                             {a.run.omitted} older {a.run.omitted === 1 ? 'turn' : 'turns'} left out
                             of this reply.
                           </text>
                         )}
+                        {!!a.files?.length && (
+                          <text className="hint">Read: {a.files.join(', ')}</text>
+                        )}
+                        {a.created?.map((file) => (
+                          <text key={file} className="hint" text-selection={true}>
+                            Created: {file}
+                          </text>
+                        ))}
+                        {a.links?.map((link, index) => (
+                          <view key={index} className="row">
+                            <view className="grow">
+                              <text className="label" text-maxline="1">
+                                {link.title}
+                              </text>
+                              <text className="hint" text-selection={true} text-maxline="1">
+                                {link.url}
+                              </text>
+                            </view>
+                            {control('copy', 'Copy source URL', () => copy(link.url))}
+                          </view>
+                        ))}
                         {!!a.sources?.length && (
                           <text className="hint">Knowledge · {a.sources.join(' · ')}</text>
                         )}
@@ -1584,6 +1716,9 @@ export function Chat() {
                           <text className="hint">Received by email from {a.receipt.to}</text>
                         )}
                         <view className="row">
+                          {!!a.text && !a.running && !speech && (
+                            <Button label="Read aloud" click={() => void talk(a.text)} />
+                          )}
                           {!!a.text && control('copy', 'Copy response', () => copy(a.text))}
                           {!!a.text &&
                             !a.running &&
@@ -1600,9 +1735,17 @@ export function Chat() {
                               });
                               browse();
                             })}
+                          {agent?.local &&
+                            a.agent.local &&
+                            a.agent.id === dest &&
+                            !a.running &&
+                            !a.error &&
+                            !!a.text && <Button label="Branch" click={() => branch(i, false)} />}
                           {!busy &&
+                            !active.archived &&
                             agent?.local &&
                             a.agent.id === dest &&
+                            !a.created?.length &&
                             i === active.turns.length - 1 &&
                             control('retry', a.error ? 'Retry' : 'Regenerate', () => {
                               if (agent.id === 'pi' && agent.note) {
@@ -1613,6 +1756,9 @@ export function Chat() {
                               a.agent = agent;
                               a.run = undefined;
                               a.sources = undefined;
+                              a.files = undefined;
+                              a.created = undefined;
+                              a.links = undefined;
                               a.retryNotice = undefined;
                               a.text = '';
                               a.error = undefined;
@@ -1625,6 +1771,17 @@ export function Chat() {
                     ))}
                   </view>
                 ))}
+                {active.archived && writing && (
+                  <view className="column turn">
+                    <text className="hint">Unsent draft</text>
+                    <view className="bubble">
+                      {draft.file && <text className="hint">{draft.file.name}</text>}
+                      <text className="body" text-selection={true}>
+                        {draft.text}
+                      </text>
+                    </view>
+                  </view>
+                )}
                 <view className="spacer" />
               </scroll-view>
             ) : (
@@ -1652,6 +1809,16 @@ export function Chat() {
               </view>
             )}
             <view className={'column dock ' + (!active.turns.length ? 'startDock' : '')}>
+              {!!speech && (
+                <view className="row">
+                  <text className="hint grow">
+                    {speech === 'Listening'
+                      ? 'Listening for one phrase. Review the draft before sending.'
+                      : 'Reading aloud on this PC'}
+                  </text>
+                  <Button label="Stop voice" click={silence} />
+                </view>
+              )}
               {!!notice && (
                 <view className="row">
                   <text className="hint grow">{notice}</text>
@@ -1665,7 +1832,27 @@ export function Chat() {
                   manage={() => panel(true, false, 'Models')}
                 />
               )}
-              {agent ? (
+              {agent?.id === 'pi' && loaded && !active.archived && !busy && confirmTools && (
+                <view className="row threadTools">
+                  <text className="hint grow">
+                    Allow planning and saved note search? Helios can also read text files in a
+                    folder you choose for one turn. File creation and online queries require
+                    confirmation.
+                  </text>
+                  <Button label="Cancel" click={() => askTools(false)} />
+                  <Button
+                    label="Enable"
+                    kind="primary"
+                    click={() => {
+                      if (active.turns.some((t) => t.answers.some((a) => a.running))) return;
+                      active.agentMode = true;
+                      askTools(false);
+                      remember(active);
+                    }}
+                  />
+                </view>
+              )}
+              {active.archived ? null : agent ? (
                 <view className={'composer ' + (focused ? 'focused' : '')}>
                   {draft.file && (
                     <view className="row">
@@ -1720,6 +1907,9 @@ export function Chat() {
                   />
                   <view className={width < 710 ? 'row tools compact' : 'row tools'}>
                     {control('attach', 'Attach file', () => void attach())}
+                    {!speech && !expanded && loaded && (
+                      <Button label="Dictate" click={() => void talk()} />
+                    )}
                     {width >= 710 && control('books', 'Add from knowledge base', browse)}
                     <view className="row switcher">
                       <view
@@ -1824,51 +2014,72 @@ export function Chat() {
               ) : (
                 <text className="sub">Archived conversation · Read only</text>
               )}
-              <view className="row status">
-                {agent?.id === 'pi' ? (
-                  <view
-                    className={'row modelToggle ' + (picker ? 'selected' : '')}
-                    style={{ maxWidth: width > 620 ? '54%' : '65%' }}
-                    accessibility-role="button"
-                    accessibility-label="Pick Helios model"
-                    bindtap={() => {
-                      expand(false);
-                      showActions(false);
-                      showPicker(!picker);
-                    }}
-                  >
-                    <view className={'dotStatus ' + (!agent.note ? 'connected' : '')} />
-                    <text className="hint" text-maxline="1" style={{ flexShrink: 1 }}>
-                      {agent.provider && runtimes[agent.provider].name} ·{' '}
-                      {displayModel(agent.provider, agent.model)}
+              {!active.archived && (
+                <view className="row status">
+                  {agent?.id === 'pi' ? (
+                    <view
+                      className={'row modelToggle ' + (picker ? 'selected' : '')}
+                      style={{ maxWidth: width > 730 ? '44%' : '48%', flexShrink: 1 }}
+                      accessibility-role="button"
+                      accessibility-label="Pick Helios model"
+                      bindtap={() => {
+                        expand(false);
+                        showActions(false);
+                        showPicker(!picker);
+                      }}
+                    >
+                      <view className={'dotStatus ' + (!agent.note ? 'connected' : '')} />
+                      <text className="hint" text-maxline="1" style={{ flexShrink: 1 }}>
+                        {agent.provider && runtimes[agent.provider].name} ·{' '}
+                        {displayModel(agent.provider, agent.model)}
+                      </text>
+                      <Icon name="caret" color={ink} size={13} />
+                    </view>
+                  ) : (
+                    <text className="hint grow" text-maxline="1" bindtap={() => panel(true)}>
+                      {info}
                     </text>
-                    <Icon name="caret" color={ink} size={13} />
-                  </view>
-                ) : (
-                  <text className="hint grow" text-maxline="1" bindtap={() => panel(true)}>
-                    {info}
+                  )}
+                  {agent?.id === 'pi' && !active.archived && (
+                    <view
+                      className={'row modelToggle ' + (active.agentMode ? 'selected' : '')}
+                      accessibility-role="button"
+                      accessibility-label={
+                        active.agentMode ? 'Disable agent tools' : 'Enable agent tools'
+                      }
+                      bindtap={() => {
+                        if (busy) return;
+                        if (!active.agentMode) askTools(!confirmTools);
+                        else {
+                          active.agentMode = false;
+                          remember(active);
+                        }
+                      }}
+                    >
+                      <text className="hint">{active.agentMode ? 'Agent on' : 'Agent off'}</text>
+                    </view>
+                  )}
+                  {agent?.local && width > 730 && (
+                    <view
+                      className={'row modelToggle ' + (rag ? 'selected' : '')}
+                      accessibility-role="button"
+                      accessibility-label={
+                        rag ? 'Turn off knowledge retrieval' : 'Set up knowledge retrieval'
+                      }
+                      bindtap={() => (rag ? toggleRag() : panel(true, false, 'Preferences'))}
+                    >
+                      <Icon name="books" size={14} color={rag ? accent : ink} />
+                      <text className="hint">{rag ? 'Knowledge on' : 'Knowledge off'}</text>
+                    </view>
+                  )}
+                  {agent?.id === 'pi' && <view className="grow" />}
+                  <text className="hint" style={{ flexShrink: 1 }} text-maxline="1">
+                    {saveState || (writing ? 'On this PC' : '')}
                   </text>
-                )}
-                {agent?.local && width > 620 && (
-                  <view
-                    className={'row modelToggle ' + (rag ? 'selected' : '')}
-                    accessibility-role="button"
-                    accessibility-label={
-                      rag ? 'Turn off knowledge retrieval' : 'Set up knowledge retrieval'
-                    }
-                    bindtap={() => (rag ? toggleRag() : panel(true, false, 'Preferences'))}
-                  >
-                    <Icon name="books" size={14} color={rag ? accent : ink} />
-                    <text className="hint">{rag ? 'Knowledge on' : 'Knowledge off'}</text>
-                  </view>
-                )}
-                {agent?.id === 'pi' && <view className="grow" />}
-                <text className="hint" text-maxline="1">
-                  {saveState || (writing ? 'On this PC' : '')}
-                </text>
-              </view>
+                </view>
+              )}
             </view>
-            {!active.turns.length && (
+            {!active.archived && !active.turns.length && (
               <view className="welcomeSpace">
                 {dest === 'pi' ? (
                   <view className="row starters">

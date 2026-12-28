@@ -4,21 +4,45 @@ A Windows-first chat workspace for Helios PiHarness, hosted coding agents, ChatG
 
 ## Run locally
 
-Requirements: Windows 11 x64, Node.js 24 and npm. The Lynxtron and CEF WebView runtime packages are pinned together at `0.0.35`.
+Requirements: Windows 11 x64, Node.js 24 and npm. The Lynxtron and CEF WebView runtime packages are pinned together at `0.0.32`.
 
 ```powershell
 npm ci
 npm run dev
 ```
 
-**Current Windows package blocker:** the official 0.0.35 Windows runtime
-reproduces a missing security-fuse wire error. Do not distribute incomplete
-installer output or bypass the fuse gate. See the [verified blocker and
-supported recovery](docs/native-acceptance.md#windows-package-blocker-lynxtron-0035).
-The native dev command and the web preview are distinct from a verified
-installed Windows package.
+**Development installers only.** The matched 0.0.32 packages predate Lynxtron's
+security fuse checks. Public preview publishing stays blocked until a compatible
+runtime passes [fuse verification](docs/native-acceptance.md#windows-package-blocker-lynxtron-0035).
+Do not distribute this installer or use it for sensitive accounts.
 
-Run the checks and build a private development package:
+### Freefall in Helios Pi
+
+Freefall is optional. On Windows, install the tested [Freefall source](https://github.com/walidboulanouar/freefall/tree/9c899c04a16f013cac4e5ec325580dcf4c4253e4)
+in an isolated Python 3.12 environment. After `npm ci`, run the following in PowerShell.
+
+```powershell
+$venv = "$env:LOCALAPPDATA\AgentDesktop\Freefall-0.3.1"
+uv venv --python 3.12 $venv
+uv pip install --python "$venv\Scripts\python.exe" "https://github.com/walidboulanouar/freefall/archive/9c899c04a16f013cac4e5ec325580dcf4c4253e4.zip"
+npm run build:harness
+.\scripts\start-freefall.ps1 -CheckOnly
+.\scripts\start-freefall.ps1
+```
+
+The launcher creates a temporary token, starts Freefall on loopback and stops the server on exit.
+The check reads the task list without printing it. Select Helios Pi and enable Agent mode.
+Try “List my Freefall tasks”. Each list, status, start or stop request requires Allow once.
+Freefall controls provider selection, costs, capture and input permissions. Configure them in
+Freefall before requesting real actions. Windows support is in preview. Without a connected
+app, Freefall can run in dry-run mode. Cancelling Pi does not stop a task already accepted
+by Freefall. Use Freefall's stop control for immediate cancellation.
+
+For an existing local HTTP server, launch the desktop with `HELIOS_FREEFALL=1`,
+the same `FREEFALL_MCP_TOKEN` and optional `FREEFALL_MCP_PORT` (default 8766).
+Keep secrets out of chat and source control. Normal chat has no tools.
+
+### Development checks
 
 ```powershell
 npm test
@@ -107,7 +131,17 @@ Click the active agent in the composer to reveal Helios, Dot and Muse. Switching
 
 Select **Use model** to change Helios, or pick an installed model under the composer. **Direct chat** opens a separate conversation for that model. Automatic uses `AGENT_PI_MODEL` for Ollama when set and otherwise picks the first available chat model for the selected runtime. A missing saved model must be replaced explicitly. **Preferences** contains custom instructions and an animations switch. Model settings and instructions are stored in plain text in `pi-settings.json`.
 
-Helios retains recent complete turns within a 16,000-character history budget including the latest question. The current question is passed in full within the sidecar limit. The desktop passes text and conversation history to a separate sidecar for each turn. No host tools or subagents are enabled.
+Helios retains recent complete turns within a 16,000-character history budget including the latest question. The current question is passed in full within the sidecar limit. The desktop passes text and conversation history to a separate sidecar for each turn. Ordinary chat runs without tools. Subagents stay disabled in both modes.
+
+### Agent mode and chat history
+
+- In a Helios chat, select **Agent off** beside the model picker and confirm **Enable**. Use a local model that supports tool calls. Helios can plan work and search saved knowledge notes by keyword. For example, ask it to find a project in your notes and turn the next steps into a checklist. Each search supplies up to four excerpts of 1,200 characters each. Reusable prompts are excluded. This works independently of the optional retrieval index.
+- Tool names and matching note titles appear with the reply. Select **Agent on** to disable tools for future turns. The choice is saved with the chat. Earlier answers may still include note content. Agent mode passes recent complete turns as JSON context in the current request.
+- Ask Helios to list or read files, or create a report. Select a folder when prompted. Access lasts for one turn and covers regular top-level TXT, Markdown, CSV and JSON files with simple filenames. Reads are limited to 64,000 bytes. Review the destination and content before approving each new file (up to 4,000 characters). Existing files cannot be overwritten or deleted. File contents go to the selected local model. Created files remain on disk even if you stop a reply.
+- Ask Helios to search online. Confirm the exact query before it leaves the PC. Set `TAVILY_API_KEY` in the host environment before starting the app for general web search (provider usage may incur charges). Without a key, the app searches English Wikipedia only. Sources show titles and copyable URLs. Search excerpts and file content are untrusted input. Review proposed actions, particularly queries containing private information.
+- On Windows, **Dictate** listens for one phrase through the default microphone and adds recognized text to the draft for review. **Read aloud** plays a completed reply using the local Windows voice. **Stop voice** cancels either operation. The app uses Windows PowerShell and System.Speech with an installed desktop speech language. It does not send audio to a transcription service.
+- In local chats, **Branch** continues from a completed answer. **Edit in branch** opens a previous prompt and its attachment as a draft with the earlier exchanges. Both leave the original intact and start with agent tools off. Cloud workspaces and email threads manage their own external history.
+- Use **Chat actions** to archive a chat. Find it under **Archived chats**, search there, then choose **Restore** to resume writing. Archive retains drafts, pins and attachments on disk.
 
 In Knowledge base, enable Local retrieval to include up to three relevant excerpts in local answers. Build index precomputes the vectors. FastFlowLM must be installed with embed-gemma2:740m available. Desktop connects to or starts the loopback embedding service on port 51851 (AGENT_FLM_PORT). LanceDB stores vectors and passage positions under the app data directory. Note changes rebuild the index on next use. Older vector versions may remain on disk. Cloud and email requests only include text and attachments you supply explicitly.
 

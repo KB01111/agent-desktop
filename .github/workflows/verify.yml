@@ -15,6 +15,8 @@ concurrency:
 jobs:
   windows-package:
     name: Windows x64 tests and package
+    outputs:
+      fuse_verified: ${{ steps.fuses.outputs.verified }}
     runs-on: windows-2022
     timeout-minutes: 25
     env:
@@ -41,7 +43,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $root = 'dist/win-unpacked'
-          $required = @("$root/Agent Desktop.exe", "$root/resources/app.asar")
+          $required = @("$root/Agent Desktop.exe", "$root/resources/app.asar", "$root/pi/sidecar.mjs")
           foreach ($path in $required) {
             if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
               throw "Missing or empty staged file: $path"
@@ -49,7 +51,9 @@ jobs:
           }
           node -e "const files = require('@electron/asar').listPackage('dist/win-unpacked/resources/app.asar').map(name => name.replace(/\\/g, '/')); for (const required of ['/main.js', '/preload.js', '/package.json', '/main.lynx.bundle']) { if (!files.includes(required)) throw Error('App archive missing ' + required); }"
           if ($LASTEXITCODE -ne 0) { throw 'Application archive inspection failed' }
-          # Representative files from @lynx-js/cef-webview@0.0.35 lynx.lib.json.
+          node scripts/check-pi.mjs "$root/pi/sidecar.mjs"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Pi host tool check failed' }
+          # Representative files from @lynx-js/cef-webview@0.0.32 lynx.lib.json.
           foreach ($name in @('cef_extension.node', 'cef_subprocess.exe', 'libcef.dll', 'resources.pak', 'icudtl.dat')) {
             $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter $name)
             if ($files.Count -lt 1 -or !($files | Where-Object Length -gt 0)) {
@@ -73,6 +77,17 @@ jobs:
           'Windows tests, typecheck, package construction and staged file inspection: PASS.' >> $env:GITHUB_STEP_SUMMARY
           'Native window/CEF launch and provider account acceptance: BLOCKED (not exercised by this workflow).' >> $env:GITHUB_STEP_SUMMARY
           "Installer SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+      - name: Check preview eligibility
+        id: fuses
+        shell: pwsh
+        run: |
+          if ((Get-Content node_modules/@lynx-js/lynxtron/package.json -Raw | ConvertFrom-Json).version -eq '0.0.32') {
+            'Development only. Public preview blocked because Lynxtron 0.0.32 predates fuse verification.' >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            node --input-type=module -e "import { getCurrentFuses } from '@lynx-js/lynxtron/fuses'; await getCurrentFuses({ binary: 'dist/win-unpacked/lynxtron.dll' });"
+            if ($LASTEXITCODE -ne 0) { throw 'Runtime fuse verification failed' }
+            'verified=true' >> $env:GITHUB_OUTPUT
+          }
       - name: Save development installer
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -120,7 +135,7 @@ jobs:
   publish-preview:
     name: Publish verified Windows Preview
     needs: [windows-package, browser-preview]
-    if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'KB01111/agent-desktop' }}
+    if: ${{ success() && needs.windows-package.outputs.fuse_verified == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'KB01111/agent-desktop' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

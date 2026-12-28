@@ -21,6 +21,7 @@ export type PiSettings = {
 };
 export type RunInfo = {
   phase: string;
+  tools?: string[];
   elapsedMs: number;
   omitted?: number;
   usage?: { input: number; output: number };
@@ -29,6 +30,9 @@ export type Answer = {
   retryNotice?: string;
   run?: RunInfo;
   sources?: string[];
+  links?: { title: string; url: string }[];
+  files?: string[];
+  created?: string[];
   receipt?: MailReceipt;
   agent: Agent;
   text: string;
@@ -40,6 +44,8 @@ export type Thread = {
   id: string;
   updated: number;
   pinned?: boolean;
+  archived?: boolean;
+  agentMode?: boolean;
   title?: string;
   destination?: string;
   draft?: { text: string; file?: Attachment };
@@ -52,7 +58,12 @@ export function context(turns: Turn[], agent: Agent, shared: boolean): Message[]
   for (const turn of turns) {
     const own = turn.answers.filter((a) => a.agent.id === agent.id);
     const replies = shared ? turn.answers : own;
-    if (!replies.length) continue;
+    if (
+      !replies.some(
+        (a) => (!a.error && !a.running && a.text) || (turn === turns.at(-1) && a.running),
+      )
+    )
+      continue;
     const f = turn.file;
     messages.push({
       role: 'user',
@@ -94,7 +105,7 @@ export function titleFor(t: Thread) {
   );
 }
 export function latestFor(threads: Thread[], id: string) {
-  return threads.find((t) => destination(t) === id);
+  return threads.find((t) => !t.archived && destination(t) === id);
 }
 
 // Copy only the text visible in a conversation. Leave out attachments, the draft and mail metadata.
@@ -107,4 +118,36 @@ export function transcript(thread: Thread) {
         .map((answer) => answer.agent.name + '\n' + answer.text),
     ])
     .join('\n\n');
+}
+
+// Copy only this local destination's completed exchanges. Never duplicate a live job.
+export function branchThread(source: Thread, index: number, edit: boolean, id: string): Thread {
+  const target = destination(source);
+  const selected = source.turns[index];
+  if (
+    !selected?.answers.some(
+      (a) => a.agent.local && a.agent.id === target && (edit || (!a.running && !a.error && a.text)),
+    )
+  )
+    throw Error('Unavailable branch point');
+  const turns = source.turns.slice(0, edit ? index : index + 1).flatMap((turn) => {
+    const answers = turn.answers.filter(
+      (a) => a.agent.id === target && a.agent.local && !a.running && !a.error && a.text,
+    );
+    return answers.length ? [{ ...turn, answers }] : [];
+  });
+  return JSON.parse(
+    JSON.stringify({
+      id,
+      destination: target,
+      updated: Date.now(),
+      turns,
+      title:
+        'Branch: ' +
+        titleFor(source)
+          .replace(/^(Branch: )+/, '')
+          .slice(0, 92),
+      draft: edit ? { text: selected.prompt, file: selected.file } : { text: '' },
+    }),
+  );
 }
