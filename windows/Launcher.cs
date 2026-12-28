@@ -563,7 +563,7 @@ class Launcher : System.Windows.Forms.IWin32Window
             var content = new StackPanel();
             content.Children.Add(new TextBlock { Text = card.title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             content.Children.Add(Paragraph(card.body));
-            var link = new Button { Content = uri.Host + "  ↗", ToolTip = uri.AbsoluteUri, Foreground = (Brush)panel.Resources["Amber"], HorizontalAlignment = HorizontalAlignment.Left };
+            var link = new Button { Content = uri.Host + "  ↗", ToolTip = uri.AbsoluteUri, Foreground = (Brush)panel.Resources["Accent"], HorizontalAlignment = HorizontalAlignment.Left };
             link.Click += (s, e) =>
             {
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }

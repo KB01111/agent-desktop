@@ -19,7 +19,7 @@ Do not distribute this installer or use it for sensitive accounts.
 ### Quick Question on Windows
 
 Helios opens as a compact translucent panel with a sunrise mark, charcoal
-background and amber actions. Choose the model or task in the lower left.
+background and blue actions. Choose the model or task in the lower left.
 Open `companion\QuickQuestion.exe` directly to run it with Node.js 24
 without loading Lynxtron or CEF. From source,
 run `npm ci` and `npm run build:companion`, then open

@@ -6,8 +6,7 @@
   <Window.Resources>
     <SolidColorBrush x:Key="Ink" Color="#F6F4EF"/>
     <SolidColorBrush x:Key="Muted" Color="#C4C5CC"/>
-    <SolidColorBrush x:Key="Amber" Color="#FFC08A"/>
-    <SolidColorBrush x:Key="LogoBlue" Color="#90BAFA"/>
+    <SolidColorBrush x:Key="Accent" Color="#90BAFA"/>
     <SolidColorBrush x:Key="Surface" Color="#FF333640"/>
     <SolidColorBrush x:Key="Edge" Color="#30FFFFFF"/>
     <Style TargetType="Button">
@@ -23,8 +22,8 @@
               <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Background" Value="#FFDEBE"/><Setter Property="Foreground" Value="#152939"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="{StaticResource Amber}"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Background" Value="#BBD8FF"/><Setter Property="Foreground" Value="#10223B"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -36,9 +35,9 @@
       <Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
       <Setter Property="Background" Value="#B0121419"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="CaretBrush" Value="{StaticResource Amber}"/>
-      <Setter Property="SelectionBrush" Value="{StaticResource Amber}"/>
-      <Setter Property="SelectionTextBrush" Value="#241D18"/>
+      <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
+      <Setter Property="SelectionBrush" Value="{StaticResource Accent}"/>
+      <Setter Property="SelectionTextBrush" Value="#10223B"/>
       <Setter Property="SelectionOpacity" Value="1"/>
     </Style>
     <Style x:Key="Choice" TargetType="MenuItem">
@@ -52,7 +51,7 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
                 <Setter TargetName="Row" Property="Background" Value="#434650"/>
-                <Setter Property="Foreground" Value="{StaticResource Amber}"/>
+                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -64,7 +63,7 @@
     <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity=".40" Color="#090A11"/></Border.Effect>
     <Border.Background>
       <LinearGradientBrush StartPoint="0,0" EndPoint=".85,.5">
-        <GradientStop Color="#F4383030" Offset="0"/>
+        <GradientStop Color="#F4293446" Offset="0"/>
         <GradientStop Color="#EF23252D" Offset=".45"/>
         <GradientStop Color="#EF1D2028" Offset="1"/>
       </LinearGradientBrush>
@@ -73,8 +72,8 @@
       <Grid Name="Header" Background="Transparent" Height="33" Margin="3,0,-5,3">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Canvas Width="25" Height="22" Margin="0,0,9,0">
-            <Path Data="M2,13 A10.5,10.5 0 0 1 23,13 Z" Fill="{StaticResource LogoBlue}"/>
-            <Path Data="M1,16 L24,16 M6,19.5 L19,19.5" Stroke="{StaticResource LogoBlue}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M2,13 A10.5,10.5 0 0 1 23,13 Z" Fill="{StaticResource Accent}"/>
+            <Path Data="M1,16 L24,16 M6,19.5 L19,19.5" Stroke="{StaticResource Accent}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
           </Canvas>
           <TextBlock Text="Helios" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
           <Border CornerRadius="5" BorderThickness="1" BorderBrush="{StaticResource Edge}" Margin="12,1,0,0" Padding="6,1">
@@ -101,10 +100,10 @@
                   <ToggleButton.Template>
                     <ControlTemplate TargetType="ToggleButton">
                       <Border Name="Box" Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Height="33">
-                        <TextBlock Text="▾" Margin="10,0" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Amber}"/>
+                        <TextBlock Text="▾" Margin="10,0" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Accent}"/>
                       </Border>
                       <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Amber}"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
                       </ControlTemplate.Triggers>
                     </ControlTemplate>
                   </ToggleButton.Template>
@@ -131,7 +130,7 @@
               <Setter Property="Background" Value="Transparent"/>
               <Style.Triggers>
                 <Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="#434650"/></Trigger>
-                <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{StaticResource Amber}"/></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
               </Style.Triggers>
             </Style>
           </ComboBox.ItemContainerStyle>
@@ -141,18 +140,18 @@
         <TextBlock Text="Model ID" Margin="0,8,0,3"/>
         <TextBox Name="Model" AutomationProperties.Name="Model ID"/>
         <TextBlock Text="API key" Margin="0,8,0,3"/>
-        <PasswordBox Name="Secret" Background="#B0121419" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Edge}" CaretBrush="{StaticResource Amber}" Padding="6,4" AutomationProperties.Name="API key"/>
+        <PasswordBox Name="Secret" Background="#B0121419" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Edge}" CaretBrush="{StaticResource Accent}" Padding="6,4" AutomationProperties.Name="API key"/>
         <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,8" Text="Saved with Windows encryption for this account. Replace the key when changing providers. Gemini Quick Question uses your separate Google sign-in through agy login."/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
           <Button Name="Forget" Content="Forget key" Foreground="#FFAC95"/>
           <Button Name="Back" Content="Cancel" Margin="8,0"/>
-          <Button Name="Save" Content="Save provider" Background="{StaticResource Amber}" Foreground="#221D19" Padding="15,6"/>
+          <Button Name="Save" Content="Save provider" Background="{StaticResource Accent}" Foreground="#10223B" Padding="15,6"/>
         </StackPanel>
       </StackPanel>
       <ScrollViewer Name="Answers" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" MaxHeight="326" VerticalScrollBarVisibility="Auto" Margin="10,0,6,9">
         <StackPanel Name="Messages" Margin="8,4,8,8"/>
       </ScrollViewer>
-      <TextBlock Name="Notice" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" TextWrapping="Wrap" Margin="14,2,14,9" Foreground="{StaticResource Amber}"/>
+      <TextBlock Name="Notice" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" TextWrapping="Wrap" Margin="14,2,14,9" Foreground="{StaticResource Accent}"/>
       <Border Name="Composer">
         <StackPanel>
           <Button Name="Attachment" HorizontalAlignment="Left" Visibility="Collapsed" Background="{StaticResource Surface}" Margin="3,8,0,0" ToolTip="Remove attachment"/>
@@ -161,7 +160,7 @@
             <TextBox Name="Question" FontSize="20" Background="Transparent" BorderThickness="0" Padding="0" TextWrapping="Wrap" MaxLength="12000" AcceptsReturn="True" MinHeight="33" MaxHeight="102" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Ask anything"/>
           </Grid>
           <DockPanel LastChildFill="False" Height="34">
-            <Button Name="Send" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Content="&#xE722;" Background="{StaticResource Amber}" Foreground="#241D18" Width="37" FontSize="17" ToolTip="Select an area" AutomationProperties.Name="Select an area"/>
+            <Button Name="Send" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Content="&#xE722;" Background="{StaticResource Accent}" Foreground="#10223B" Width="37" FontSize="17" ToolTip="Select an area" AutomationProperties.Name="Select an area"/>
             <Button Name="Mode" Content="Gemini  ▾" Background="{StaticResource Surface}" Foreground="{StaticResource Ink}" Padding="12,4" FontWeight="SemiBold" ToolTip="Choose Gemini, API key, Pi, search or Freefall"/>
             <Button Name="Share" Margin="7,0,0,0" Padding="9,4" ToolTip="Capture a window, display or area">
               <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Share screen"/></StackPanel>
