@@ -161,7 +161,7 @@
   animation-delay: 240ms;
 }
 .motionOn .reveal {
-  animation: unveil 180ms ease-out;
+  animation: unveil 160ms ease-out;
 }
 @keyframes thinking {
   0% {
@@ -184,7 +184,7 @@
 @keyframes unveil {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -192,6 +192,27 @@
   }
 }
 
+.quickModel:hover,
+.modelToggle:hover,
+.settingsTab:hover,
+.modelAction:hover {
+  background-color: var(--hover);
+}
+.modelToggle.selected:hover,
+.settingsTab.selected:hover,
+.quickModel.selected:hover {
+  background-color: var(--tint);
+}
+.modelAction.primary:hover {
+  background-color: var(--action);
+}
+.runtime:hover,
+.modelAction:hover,
+.portInput:focus,
+.mailInput:focus,
+.libraryBody:focus {
+  border-color: var(--accent);
+}
 .modelAction:focus {
   border-color: var(--accent);
   border-width: 2px;

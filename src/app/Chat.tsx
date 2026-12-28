@@ -810,7 +810,7 @@ export function Chat() {
   const [picker, showPicker] = useState(false);
   const [expanded, expand] = useState(false);
   const [actions, showActions] = useState(false);
-  const [motion, animate] = useState(true);
+  const [motion, animate] = useState(false);
   const [page, navigate] = useState('Models');
   const [loaded, ready] = useState(false),
     [active, activate] = useState<Thread>(() => blank('pi'));
@@ -1797,13 +1797,13 @@ export function Chat() {
                 {welcomeHeight >= 130 &&
                   (dest === 'pi' ? (
                     <view className="heliosWelcome">
-                      <Icon name="pi" size={welcomeHeight >= 166 ? 76 : 44} />
+                      <Icon name="pi" size={welcomeHeight >= 205 ? 68 : 44} />
                     </view>
                   ) : (
                     <DeskArt muse={muse} dark={dark} />
                   ))}
                 {welcomeHeight >= 66 && (
-                  <text className="hero">
+                  <text className={width < 620 ? 'hero compactHero' : 'hero'}>
                     {agent?.id === 'pi'
                       ? 'What shall we work on?'
                       : agent?.local
@@ -2108,7 +2108,7 @@ export function Chat() {
                           fill(next);
                         }}
                       >
-                        <Icon name={icon} color={ink} size={17} />
+                        <Icon name={icon} color={accent} size={17} />
                         <text className="label">{label}</text>
                       </view>
                     ))}

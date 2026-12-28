@@ -37,8 +37,8 @@ import cube from '@phosphor-icons/core/assets/regular/cube.svg?raw';
 
 // The Helios mark uses the same center and inset on both sides at every icon size.
 const pi = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect x="0" y="0" width="64" height="64" rx="16" fill="#0B2C35"/>
-  <g fill="#60E9EC">
+  <rect x="0" y="0" width="64" height="64" rx="16" fill="#163866"/>
+  <g fill="#A8CFFF">
     <path d="M10 13a5 5 0 0 1 10 0v9q-7 10 0 20v9a5 5 0 0 1-10 0Z"/>
     <path d="M54 13a5 5 0 0 0-10 0v9q7 10 0 20v9a5 5 0 0 0 10 0Z"/>
     <circle cx="32" cy="32" r="10.5"/>

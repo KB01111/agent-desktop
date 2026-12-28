@@ -4,7 +4,10 @@
   --sheet: #fffdf7;
   --ink: #253332;
   --muted: #626861;
-  --edge: #dbd6ca;
+  --edge: #d3ccbc;
+  --editor-edge: #c6bdab;
+  --rail-hover: #344443;
+  --rail-selection: #38564f;
   --tint: #d7e7dd;
   --accent: #356958;
   --hover: #ebe7de;
@@ -24,19 +27,22 @@
 .chat.dark {
   --action: #194991;
   --paper: #212121;
-  --sheet: #303030;
+  --sheet: #2d3036;
   --ink: #f5f5f5;
-  --muted: #b4b4b4;
-  --edge: #444444;
+  --muted: #b9bdc6;
+  --edge: #43474f;
+  --editor-edge: #505661;
+  --rail-hover: #272b32;
+  --rail-selection: var(--tint);
   --tint: #1c3c68;
   --accent: #a4caff;
-  --hover: #383838;
+  --hover: #393e47;
 }
 .dark .bubble {
   background-color: var(--sheet);
 }
 .dark .focused {
-  border-color: #487bbd;
+  border-color: #83ade9;
 }
 .dark .primary {
   background-color: var(--action);
@@ -47,7 +53,7 @@
   background-color: #2359a5;
 }
 .dark .rail {
-  background-color: #171717;
+  background-color: #16181c;
 }
 .dark .wordmark,
 .dark .rowTitle,
@@ -58,7 +64,7 @@
 .dark .section,
 .dark .emptyHint,
 .dark .rowHint {
-  color: #ababab;
+  color: #adb4c1;
 }
 .dark .new {
   background-color: var(--action);
@@ -66,17 +72,8 @@
 .dark .new:hover {
   background-color: #2359a5;
 }
-.dark .brand .control:hover,
-.dark .historyRow:hover,
-.dark .railFoot:hover {
-  background-color: #2b2b2b;
-}
 .dark .searchBox {
-  background-color: #242424;
-}
-.dark .chosen,
-.dark .chosen:hover {
-  background-color: var(--tint);
+  background-color: #21242a;
 }
 .dark .chosen .rowHint {
   color: #c6d9f4;
@@ -149,6 +146,7 @@
   padding: 0 12px;
 }
 .control:hover,
+.threadAction:hover,
 .button:hover,
 .tab:hover {
   background-color: var(--hover);
@@ -156,7 +154,7 @@
 .brand .control:hover,
 .historyRow:hover,
 .railFoot:hover {
-  background-color: #344043;
+  background-color: var(--rail-hover);
 }
 .label,
 .tabLabel {
@@ -171,7 +169,7 @@
   padding: 0 13px;
 }
 .new {
-  margin-top: 12px;
+  margin: 12px 0 8px;
   background-color: #f1e5c9;
   cursor: pointer;
 }
@@ -184,7 +182,8 @@
   color: #263333;
 }
 .searchBox {
-  margin: 10px 0 8px;
+  margin: 18px 0 2px;
+  border: 1px solid var(--rail-hover);
   background-color: #293536;
 }
 .search {
@@ -219,8 +218,9 @@
 .historyRow {
   min-height: 56px;
 }
-.chosen {
-  background-color: #384548;
+.rail .chosen,
+.rail .chosen:hover {
+  background-color: var(--rail-selection);
 }
 .rowTitle {
   color: #f3efe3;
@@ -292,6 +292,11 @@
   letter-spacing: -0.9px;
   font-weight: 600;
 }
+.compactHero {
+  font-size: 27px;
+  line-height: 38px;
+  letter-spacing: -0.6px;
+}
 .sub {
   font-size: 15px;
   line-height: 23px;
@@ -308,8 +313,8 @@
 }
 .composer {
   background-color: var(--sheet);
-  border: 1px solid var(--edge);
-  border-radius: 26px;
+  border: 1px solid var(--editor-edge);
+  border-radius: 20px;
   padding: 15px 14px 12px;
 }
 .focused {
@@ -506,18 +511,16 @@
 }
 
 .libraryLink {
-  height: 40px;
-  margin-top: 6px;
+  height: 38px;
+  margin-top: 3px;
   padding: 0 13px;
   border-radius: 9px;
   cursor: pointer;
 }
 .libraryLink:hover {
-  background-color: #344043;
+  background-color: var(--rail-hover);
 }
-.dark .libraryLink:hover {
-  background-color: #2b2b2b;
-}
+
 .libraryBar {
   margin: 24px 0 14px;
   column-gap: 4px;
@@ -552,12 +555,14 @@
   padding-top: 10px;
 }
 .starter {
-  border-radius: 20px;
+  border-radius: 10px;
   cursor: pointer;
-  border: 1px solid var(--edge);
   padding: 0 12px;
   height: 38px;
   column-gap: 7px;
+}
+.starter .label {
+  color: var(--muted);
 }
 .starter:hover {
   background-color: var(--hover);
@@ -596,6 +601,7 @@
   column-gap: 6px;
 }
 .threadAction {
+  border-radius: 8px;
   padding: 0 8px;
   height: 34px;
   cursor: pointer;
@@ -608,7 +614,8 @@
   color: #ffffff;
 }
 
-.activeAgent {
+.activeAgent,
+.activeAgent:hover {
   background-color: var(--tint);
   flex-shrink: 0;
 }
@@ -619,13 +626,39 @@
 .agentChoices .tab {
   flex-shrink: 0;
 }
-.motionOn .agentChoices {
-  animation: showAgents 200ms ease-out;
+.motionOn .control,
+.motionOn .button,
+.motionOn .tab,
+.motionOn .starter,
+.motionOn .captionButton,
+.motionOn .new,
+.motionOn .historyRow,
+.motionOn .libraryLink,
+.motionOn .railFoot,
+.motionOn .threadAction,
+.motionOn .modelChoice,
+.motionOn .modelToggle,
+.motionOn .quickModel,
+.motionOn .settingsTab {
+  transition: background-color 120ms ease-out;
 }
-@keyframes showAgents {
+.motionOn .composer,
+.motionOn .runtime,
+.motionOn .modelAction {
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+.motionOn .connect,
+.motionOn .sendAction {
+  transition: opacity 120ms ease-out, background-color 120ms ease-out;
+}
+.motionOn .rail,
+.motionOn .agentChoices {
+  animation: slideIn 160ms ease-out;
+}
+@keyframes slideIn {
   from {
     opacity: 0;
-    transform: translateX(-12px);
+    transform: translateX(-6px);
   }
   to {
     opacity: 1;
