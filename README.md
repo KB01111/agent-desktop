@@ -64,12 +64,16 @@ minimized. Closing the desktop also exits the companion.
   Leave the key blank to reuse it for the same provider and URL, or choose
   **Forget key**. A provider change clears the conversation.
 - **Pi** runs the native harness with your selected API key and a tool-capable
-  model. It can ask to use Freefall. **Preview** and **Live** directly start
+  model. It can ask to use Freefall. After you allow a desktop task or Windows
+  snapshot, the panel hides and returns focus to the previous app. It comes
+  back with the answer. **Preview** and **Live** directly start
   the Freefall Windows CLI installed below. Both send screenshots to the
   selected vision model and may incur charges. Preview sends no input. Live
   requires approval for each task and can move the mouse and type. Press
   **Esc twice** to stop Freefall. Use `AGENT_FREEFALL_PYTHON` for another
-  trusted Freefall virtual environment. The existing HTTP bridge is optional.
+  trusted Freefall virtual environment. Each companion run uses temporary
+  task and log directories and disables shared Freefall app notes.
+  The existing HTTP bridge is optional.
 
 Enter sends, Shift + Enter inserts a line, and Esc stops a pending question
 or hides the panel. The pencil starts over and × clears and closes. Gemini,

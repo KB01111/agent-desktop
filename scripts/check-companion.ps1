@@ -128,6 +128,37 @@ try {
   Invoke-Control Send
   $request = Read-Request
   if ($request.mode -ne 'Pi' -or $request.profile.key -ne 'fixture-secret' -or $request.profile.model -ne 'fixture-model' -or $request.profile.vendor -ne 'anthropic') {throw 'Wrong provider'}
+  # This is a private pipe with the test as its only host. Verify that even
+  # the embedded panel yields the desktop before acknowledging a tool.
+  Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public class TestApproval {
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+}
+'@
+  $proc.StandardInput.WriteLine((@{id=$request.id; approval=32; kind='desktop'; message='Fixture only'} | ConvertTo-Json -Compress))
+  for ($i=0; $i -lt 40; $i++) {
+    Start-Sleep -Milliseconds 100
+    $prompt = [TestApproval]::GetWindow($handle,6)
+    if ($prompt -ne $handle -and $prompt -ne [IntPtr]::Zero) {break}
+  }
+  if ([TestApproval]::GetWindow($prompt,4) -ne $handle) {throw 'Missing owned tool prompt'}
+  $dialog = [Windows.Automation.AutomationElement]::FromHandle($prompt)
+  if ($dialog.Current.ProcessId -ne $proc.Id -or $dialog.Current.Name -ne 'Allow once?') {throw 'Unexpected window'}
+  $ok = [TestApproval]::GetDlgItem($prompt,1)
+  if ($ok -eq [IntPtr]::Zero) {throw 'Missing confirmation button'}
+  $null = [CompanionKeys]::PostMessage($ok,0xF5,[IntPtr]0,[IntPtr]0)
+  $decision = Read-Request
+  if ($decision.approval -ne 32 -or $decision.decision -ne 'allow' -or [TestApproval]::IsWindowVisible($handle)) {throw 'Launcher obstructs desktop tool'}
+  $proc.StandardInput.WriteLine((@{id=$request.id; text='Desktop test complete'} | ConvertTo-Json -Compress))
+  Start-Sleep -Milliseconds 350
+  if (![TestApproval]::IsWindowVisible($handle) -or (Find-Control Answers).Current.Name -ne 'Desktop test complete') {throw 'Launcher did not return after desktop tool'}
+  $inputBox.SetValue('Cancel this request')
+  Invoke-Control Send
+  if ((Read-Request).mode -ne 'Pi') {throw 'Expected Pi follow-up'}
   Invoke-Control Send
   if ((Read-Request).mode -ne 'Cancel') {throw 'Expected cancellation'}
   Invoke-Control Configure

@@ -4,7 +4,9 @@ import { windowsSnapshot, runFreefall, validTask, type Profile } from './windows
 import path from 'node:path';
 import type { Dialog } from '@lynx-js/lynxtron';
 import type { Answer } from '../../shared/chat.ts';
-export type ActionDialog = Pick<Dialog, 'showOpenDialog'> & Partial<Pick<Dialog, 'showMessageBox'>>;
+export type ActionDialog = Pick<Dialog, 'showOpenDialog'> & Partial<Pick<Dialog, 'showMessageBox'>> & {
+  confirmDesktop?: Confirm;
+};
 
 const tavily = process.env.TAVILY_API_KEY;
 function tool(name: string, description: string, fields: string[]) {
@@ -154,10 +156,11 @@ export function desktopActions(
   }
   const dispatch = async (name: string, args: Record<string, unknown>) => {
     signal.throwIfAborted();
+    const approve = dialog.confirmDesktop ?? confirm;
     if (name === 'windows_snapshot' && process.platform === 'win32')
-      return shareWindowsContext(answer.agent.model, confirm, signal);
+      return shareWindowsContext(answer.agent.model, approve, signal);
     if (personal && name === 'control_desktop')
-      return controlDesktop(personal, args.task, confirm, signal);
+      return controlDesktop(personal, args.task, approve, signal);
     if (enabled && freefallTools.some((tool) => tool.name === name)) {
       if (!freefall)
         return {

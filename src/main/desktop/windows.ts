@@ -48,6 +48,7 @@ export function windowsEnv() {
     'APPDATA',
     'TEMP',
     'TMP',
+    'UV_CACHE_DIR',
     'USERPROFILE',
     'PROGRAMDATA',
     'ProgramFiles',
@@ -180,6 +181,11 @@ export function freefallLaunch(p: Profile, task: string, live: boolean) {
       ...windowsEnv(),
       [name + '_API_KEY']: key,
       ['FREEFALL_' + name + '_BASE_URL']: url,
+      // Resolve under the disposable working directory, never the shared
+      // ~/.freefall task database or app notes from a different provider.
+      FREEFALL_DATA_DIR: './data',
+      FREEFALL_RUNS_DIR: './runs',
+      FREEFALL_APP_NOTES: 'false',
       PYTHONUTF8: '1',
     },
   };

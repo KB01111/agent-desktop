@@ -244,7 +244,7 @@ class Launcher : System.Windows.Forms.IWin32Window
 
     IntPtr Hotkey(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
     {
-        if (msg == 0x312 && w.ToInt32() == 1 && !selecting)
+        if (msg == 0x312 && w.ToInt32() == 1 && !selecting && !prompting)
         {
             handled = true;
             if (panel.IsVisible && panel.IsActive) Hide(); else Show();
@@ -253,11 +253,12 @@ class Launcher : System.Windows.Forms.IWin32Window
     }
     void Show()
     {
-        if (selecting) return;
+        if (selecting || prompting) return;
         returnAfterAnswer = false;
-        if (!panel.IsVisible)
+        if (!panel.IsVisible || !panel.IsActive)
         {
-            target = Capture.GetForegroundWindow();
+            var foreground = Capture.GetForegroundWindow();
+            if (foreground != handle) target = foreground;
             var work = System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
             var scale = HwndSource.FromHwnd(handle).CompositionTarget.TransformFromDevice;
             panel.Width = Math.Min(618, work.Width * scale.M11);
@@ -445,6 +446,12 @@ class Launcher : System.Windows.Forms.IWin32Window
         CloseApproval();
         Write(new { mode = "Cancel" }); request++; busy = false; Refresh(); Notice("Stopped.");
     }
+    void YieldDesktop()
+    {
+        returnAfterAnswer = true;
+        panel.Hide();
+        if (target != IntPtr.Zero && target != handle) SetForegroundWindow(target);
+    }
     void Reset()
     {
         CloseApproval();
@@ -465,8 +472,10 @@ class Launcher : System.Windows.Forms.IWin32Window
             if (MessageBox.Show(panel, warning + "\n\nScreenshots will go to " + account.url + " (" + account.model + "). API charges may apply.\n\n" + text,
                 "Freefall", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
         }
+        bool desktop = mode == "Live" || mode == "Preview" || context == "Windows MCP";
         try
         {
+            if (desktop) YieldDesktop();
             Write(new
             {
                 id = ++request,
@@ -477,24 +486,27 @@ class Launcher : System.Windows.Forms.IWin32Window
                 profile = personal ? account : null
             });
         }
-        catch { Notice("Unable to send. Try a smaller selection."); return; }
+        catch
+        {
+            if (desktop) Show();
+            Notice("Unable to send. Try a smaller selection."); return;
+        }
         busy = true;
-        returnAfterAnswer = mode == "Live" || mode == "Preview" || context == "Windows MCP";
-        if (returnAfterAnswer) panel.Hide();
         Detach(); Refresh(); Notice(mode == "Live" ? "Freefall running · Esc twice to stop" : mode + " working…");
     }
     void Approve(Reply reply)
     {
-        if (!busy || reply.id != request || mode != "Pi" || prompting)
+        if (!busy || reply.id != request || mode != "Pi" || prompting || (!panel.IsVisible && !returnAfterAnswer))
         {
             Write(new { approval = reply.approval, decision = "" });
             return;
         }
+        if (returnAfterAnswer) Show();
         string decision = "";
         prompting = true;
         try
         {
-            if (reply.kind == "confirm" &&
+            if ((reply.kind == "confirm" || reply.kind == "desktop") &&
                 MessageBox.Show(panel, reply.message, "Allow once?", MessageBoxButton.OKCancel,
                     MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK)
                 decision = "allow";
@@ -507,12 +519,15 @@ class Launcher : System.Windows.Forms.IWin32Window
         finally { prompting = false; }
         if (exiting) HostStopped();
         else if (busy && reply.id == request)
+        {
+            if (reply.kind == "desktop" && decision == "allow") YieldDesktop();
             Write(new { approval = reply.approval, decision = decision });
+        }
     }
     void Receive(Reply reply)
     {
         if (exiting) return;
-        if (reply.approval != 0 && host != null)
+        if (reply.approval != 0)
         {
             Approve(reply);
             return;

@@ -34,13 +34,13 @@ if (!app.requestSingleInstanceLock()) {
       lynxPreference: { preload: path.join(__dirname, 'preload.js') },
     });
     mainWindow = w;
-    let companion = startCompanion(app.getPath('userData'), dialog, app.isPackaged);
+    let companion = startCompanion(app.getPath('userData'), app.isPackaged);
     let opening: Promise<boolean> | undefined;
     async function openCompanion() {
       if (await companion?.show()) return true;
       if (mainWindow !== w) return false;
       companion?.stop();
-      companion = startCompanion(app.getPath('userData'), dialog, app.isPackaged);
+      companion = startCompanion(app.getPath('userData'), app.isPackaged);
       return (await companion?.show()) ?? false;
     }
     w.on('-lynx-invoke', async (event, method, params) => {

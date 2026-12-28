@@ -73,7 +73,7 @@ async function exercise(child) {
       });
     } else if (event.approval) {
       assert.equal(event.id, 1);
-      assert.equal(event.kind, 'confirm');
+      assert.equal(event.kind, 'desktop');
       assert.match(event.message, /Test task/);
       assert.ok(!event.message.includes('fixture-key'));
       confirmed = true;

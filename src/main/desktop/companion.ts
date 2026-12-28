@@ -60,7 +60,7 @@ export async function answerQuestion(
   return { text: answer.text };
 }
 
-export function startCompanion(directory: string, dialog: ActionDialog, packaged: boolean) {
+export function startCompanion(directory: string, packaged: boolean) {
   if (process.platform !== 'win32') return;
   const file = path.join(
     packaged ? path.dirname(process.execPath) : path.resolve('dist'),
@@ -73,27 +73,25 @@ export function startCompanion(directory: string, dialog: ActionDialog, packaged
     env: windowsEnv(),
     stdio: ['pipe', 'pipe', 'ignore'],
   });
-  return connectCompanion(child, directory, dialog);
+  return connectCompanion(child, directory);
 }
 
 export function connectCompanion(
   child: import('node:child_process').ChildProcessByStdio<Writable, Readable, null>,
   directory: string,
-  dialog: ActionDialog,
 ) {
-  const session = connectPanel(child.stdout, child.stdin, directory, dialog, () => child.kill());
+  const session = connectPanel(child.stdout, child.stdin, directory, () => child.kill());
   child.once('error', session.stop);
   child.once('exit', session.stop);
   return session;
 }
 
-// The desktop owns the pipes when embedded. When opened directly the Windows
-// panel owns them and displays Pi's approval prompts itself.
+// The panel owns Pi prompts in both modes so it can get out of the way
+// before Windows MCP or Freefall looks at the user's application.
 export function connectPanel(
   input: Readable,
   output: Writable,
   directory: string,
-  dialog?: ActionDialog,
   kill?: () => void,
 ) {
   let pending: AbortController | undefined;
@@ -139,6 +137,11 @@ export function connectPanel(
   };
   function localDialogs(id: number, signal: AbortSignal): ActionDialog {
     return {
+      async confirmDesktop(message, detail) {
+        const decision = await requestApproval(id, 'desktop', message + '\n\n' + detail, signal);
+        signal.throwIfAborted();
+        return decision === 'allow';
+      },
       async showOpenDialog() {
         const selected = await requestApproval(
           id,
@@ -210,7 +213,7 @@ export function connectPanel(
         r,
         history,
         directory,
-        dialog ?? localDialogs(r.id, job.signal),
+        localDialogs(r.id, job.signal),
         job.signal,
       );
       job.signal.throwIfAborted();

@@ -38,7 +38,7 @@ test('opening requires a matching native visibility acknowledgement', async (t) 
     t.after(() => {
       child.kill();
     });
-    const companion = connectCompanion(child, os.tmpdir(), dialog);
+    const companion = connectCompanion(child, os.tmpdir());
     assert.equal(await companion.show(), expected);
     companion.stop();
     assert.equal(await companion.show(), false);
@@ -121,6 +121,8 @@ test('Freefall receives only its selected key in the subprocess environment and 
   assert.equal(dry.env.OPENAI_COMPATIBLE_API_KEY, sample.key);
   assert.equal(dry.env.FREEFALL_OPENAI_COMPATIBLE_BASE_URL, sample.url);
   assert.equal(dry.env.HELIOS_HARNESS_API_KEY, undefined);
+  assert.equal(dry.env.FREEFALL_DATA_DIR, './data');
+  assert.equal(dry.env.FREEFALL_APP_NOTES, 'false');
   assert.ok(freefallLaunch(sample, 'one task', true).args.includes('--live'));
   assert.throws(() => freefallLaunch(sample, 'delete\nmore', true));
 });
