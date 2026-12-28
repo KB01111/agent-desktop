@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { answerQuestion } from './companion.ts';
+import { profile, freefallLaunch } from './windows.ts';
+import { desktopActions } from './actions.ts';
+import { cards } from './results.ts';
+import type { Answer } from '../../shared/chat.ts';
+
+const sample = {
+  vendor: 'openai-compatible',
+  model: 'fixture',
+  key: 'test-secret',
+  url: 'https://example.org/v1',
+};
+const dialog = {
+  showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+  showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
+};
+
+test('provider validation binds presets and restricts custom endpoint credentials', () => {
+  assert.equal(profile({ ...sample, vendor: 'openai' }).url, 'https://api.openai.com/v1');
+  for (const url of [
+    'http://example.org',
+    'https://user:test@example.org',
+    'https://host/?key=value',
+    'file:///test',
+  ])
+    assert.throws(() => profile({ ...sample, url }));
+  assert.throws(() => profile({ ...sample, vendor: '__proto__' }));
+  assert.throws(() => profile({ ...sample, key: 'a\nb' }));
+});
+
+test('Freefall receives only its selected key in the subprocess environment and requires explicit live selection', () => {
+  const dry = freefallLaunch(sample, '--live', false);
+  assert.ok(dry.args.includes('--dry-run'));
+  assert.ok(!dry.args.includes('--live'));
+  assert.ok(dry.args.includes('--text=--live'));
+  assert.ok(!dry.args.join(' ').includes(sample.key));
+  assert.equal(dry.env.OPENAI_COMPATIBLE_API_KEY, sample.key);
+  assert.equal(dry.env.FREEFALL_OPENAI_COMPATIBLE_BASE_URL, sample.url);
+  assert.equal(dry.env.HELIOS_HARNESS_API_KEY, undefined);
+  assert.ok(freefallLaunch(sample, 'one task', true).args.includes('--live'));
+  assert.throws(() => freefallLaunch(sample, 'delete\nmore', true));
+});
+
+test('declining computer control or Windows context stops before launching a tool', async () => {
+  const answer = { agent: { model: 'fixture' } } as Answer;
+  const actions = desktopActions(dialog, answer, new AbortController().signal, {}, sample);
+  assert.ok(!JSON.stringify(actions.tools).includes(sample.key));
+  assert.deepEqual(await actions('control_desktop', { task: 'Open calculator' }), {
+    error: 'Desktop control declined.',
+  });
+  if (process.platform === 'win32')
+    assert.deepEqual(await actions('windows_snapshot', {}), { error: 'Windows context declined.' });
+});
+
+test('OpenUI references only real search results, with safe fallback for malformed responses', () => {
+  const source = { url: 'https://example.org/', title: 'Example', excerpt: 'Result text' };
+  const valid = cards('root = Answer("Summary", [Fact("Topic","Body",1)])', [source]);
+  assert.equal(valid.text, 'Summary');
+  assert.equal(valid.cards[0]?.url, source.url);
+  for (const output of [
+    'root = Answer("Fake",[Fact("Topic","Body",5)])',
+    'root = OpenUrl("https://bad.example")',
+    'incomplete',
+  ]) {
+    const fallback = cards(output, [source]);
+    assert.equal(fallback.cards[0]?.body, source.excerpt);
+    assert.equal(fallback.cards[0]?.url, source.url);
+  }
+});
+
+test('personal Pi runs through the actual sidecar, authenticates to the selected endpoint and honors a declined Freefall task', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-profile-'));
+  let count = 0;
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const part of req) raw += part;
+    assert.equal(req.headers.authorization, 'Bearer ' + sample.key);
+    assert.equal(req.url, '/v1/chat/completions');
+    assert.ok(!raw.includes(sample.key));
+    const body = JSON.parse(raw);
+    assert.equal(body.model, 'fixture');
+    assert.ok(body.tools.some((x: any) => x.function.name === 'control_desktop'));
+    const first = count++ === 0;
+    if (!first) assert.match(raw, /Desktop control declined/);
+    const delta = first
+      ? {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_1',
+              type: 'function',
+              function: { name: 'control_desktop', arguments: '{"task":"Open calculator"}' },
+            },
+          ],
+        }
+      : { content: 'Declined' };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const [chunk, finish_reason] of [
+      [{ role: 'assistant', ...delta }, null],
+      [{}, first ? 'tool_calls' : 'stop'],
+    ]) {
+      res.write(
+        'data: ' +
+          JSON.stringify({
+            id: 'chatcmpl-1',
+            object: 'chat.completion.chunk',
+            created: 1,
+            model: 'fixture',
+            choices: [{ index: 0, delta: chunk, finish_reason }],
+          }) +
+          '\n\n',
+      );
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  t.after(async () => {
+    server.close();
+    await fs.promises.rm(dir, { force: true, recursive: true, maxRetries: 8 });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const result = await answerQuestion(
+    {
+      id: 1,
+      mode: 'Pi',
+      profile: { ...sample, url: 'http://127.0.0.1:' + address.port + '/v1' },
+      text: 'Open calculator',
+    },
+    [],
+    dir,
+    dialog,
+    AbortSignal.timeout(30000),
+  );
+  assert.equal(count, 2);
+  assert.equal(result.text, 'Declined');
+});

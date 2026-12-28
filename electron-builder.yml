@@ -14,6 +14,14 @@ files:
   - '**/*.png'
   - '**/*.exe'
 extraResources:
+  - from: dist/runtime/node_modules
+    to: runtime/node_modules
+    filter:
+      - '**/*'
+  - from: licenses
+    to: licenses
+  - from: dist/companion/QuickQuestion.exe
+    to: companion/QuickQuestion.exe
   - from: dist/pi/sidecar.mjs
     to: pi/sidecar.mjs
 asar: true

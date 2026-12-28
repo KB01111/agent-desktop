@@ -12,3 +12,6 @@ distributed under their respective licenses and notices, as identified in
 profiles are owned/managed by their respective runtime and user. This
 application is not affiliated with OpenAI, Meta or xAI, and its visual shell
 uses original neutral labels and styling.
+
+The desktop entry bundles the OpenUI language parser and Zod. See the
+[OpenUI](licenses/OpenUI.txt) and [Zod](licenses/Zod.txt) MIT notices.

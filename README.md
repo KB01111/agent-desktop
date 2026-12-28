@@ -16,9 +16,60 @@ security fuse checks. Public preview publishing stays blocked until a compatible
 runtime passes [fuse verification](docs/native-acceptance.md#windows-package-blocker-lynxtron-0035).
 Do not distribute this installer or use it for sensitive accounts.
 
+### Quick Question on Windows
+
+Start Agent Desktop and press **Alt + Space** from any app. If another launcher
+owns that shortcut, try **Ctrl + Alt + Space** or select **Quick Question** in
+the sidebar. The header shows the available shortcut. The desktop can stay
+minimized. Closing the desktop also exits the companion.
+
+- **Gemini** uses the Google account signed into [Antigravity CLI](https://antigravity.google/docs/cli/).
+  Install the Windows CLI, run `agy login` and check `agy models` and `agy usage`.
+  Google retired [consumer Gemini CLI sign-in](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals).
+  Account access and quota are managed by Google. Quick Question starts a fresh
+  ACP session with no Pi tools and declines tool requests. It never switches to
+  paid API keys on failure.
+- **Share screen** takes a single image of the previously focused window,
+  its display, or a rectangle you drag. The camera shortcut selects a rectangle.
+  Hover over the thumbnail to review it or click to remove it. Protected windows
+  can appear blank. Capture happens only when you choose it. Send shares the
+  selected image with Gemini once. **+** also accepts an image file.
+- **+ → Windows MCP** reads window titles and UI text when you send, including
+  potentially private information. Install [uv](https://docs.astral.sh/uv/)
+  first. The first request uses uvx to download Windows MCP 0.8.5. Only Snapshot
+  is enabled, without vision. Pi agent mode can request the same tool after
+  confirmation.
+- **Search** sends the query to English Wikipedia, or Tavily if configured,
+  then asks Gemini for an OpenUI answer. Native cards link to retrieved sources.
+  If Gemini is unavailable, you still get the source excerpts.
+- **Pi**, **Preview** and **Live** use one saved provider profile. Open the
+  gear to choose OpenAI, Anthropic, Gemini API, OpenRouter or an OpenAI-compatible
+  endpoint. Supply a model ID and key. Custom endpoints need HTTPS except on
+  loopback. Windows DPAPI encrypts the profile for your Windows account.
+  Leave the key blank to reuse it for the same provider and URL, or choose
+  **Forget key**. A provider change clears the conversation.
+- **Pi** runs the native harness with your selected API key and a tool-capable
+  model. It can ask to use Freefall. **Preview** and **Live** directly start
+  the Freefall Windows CLI installed below. Both send screenshots to the
+  selected vision model and may incur charges. Preview sends no input. Live
+  requires approval for each task and can move the mouse and type. Press
+  **Esc twice** to stop Freefall. Use `AGENT_FREEFALL_PYTHON` for another
+  trusted Freefall virtual environment. The existing HTTP bridge is optional.
+
+Enter sends, Shift + Enter inserts a line, and Esc stops a pending question
+or hides the panel. The sparkle starts over and × clears and closes. Follow-up
+questions include up to four previous text exchanges in memory. Google, your
+API provider and external tools can retain their own records.
+
+The Windows build uses the .NET Framework 4.x compiler and WPF included on
+Windows 11 x64. After building, run `./scripts/check-companion.ps1` from an
+interactive Windows session for an isolated UI and IPC smoke test. It uses
+a fixture reply and no personal credentials.
+
 ### Freefall in Helios Pi
 
-Freefall is optional. On Windows, install the tested [Freefall source](https://github.com/walidboulanouar/freefall/tree/9c899c04a16f013cac4e5ec325580dcf4c4253e4)
+Freefall is optional. For Quick Question, stop after the `uv pip install` line.
+On Windows, install the tested [Freefall source](https://github.com/walidboulanouar/freefall/tree/9c899c04a16f013cac4e5ec325580dcf4c4253e4)
 in an isolated Python 3.12 environment. After `npm ci`, run the following in PowerShell.
 
 ```powershell
