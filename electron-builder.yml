@@ -14,6 +14,17 @@ files:
   - '**/*.png'
   - '**/*.exe'
 extraResources:
+  - from: dist/runtime/node_modules
+    to: runtime/node_modules
+    filter:
+      - '**/*'
+  - from: licenses
+    to: licenses
+  - from: dist/companion
+    to: companion
+    filter:
+      - QuickQuestion.exe
+      - standalone.cjs
   - from: dist/pi/sidecar.mjs
     to: pi/sidecar.mjs
 asar: true

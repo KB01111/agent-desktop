@@ -4,6 +4,7 @@ import { app, LynxWindow, clipboard, dialog } from '@lynx-js/lynxtron';
 import { LYNX_BUNDLE_PATH } from './vendorPaths';
 import path from 'path';
 import { chat, stopAll } from './chat';
+import { startCompanion } from './companion';
 
 const isDev = !app.isPackaged && process.env.NODE_ENV === 'development';
 app.setName('Agent Desktop');
@@ -33,8 +34,24 @@ if (!app.requestSingleInstanceLock()) {
       lynxPreference: { preload: path.join(__dirname, 'preload.js') },
     });
     mainWindow = w;
+    let companion = startCompanion(app.getPath('userData'), app.isPackaged);
+    let opening: Promise<boolean> | undefined;
+    async function openCompanion() {
+      if (await companion?.show()) return true;
+      if (mainWindow !== w) return false;
+      companion?.stop();
+      companion = startCompanion(app.getPath('userData'), app.isPackaged);
+      return (await companion?.show()) ?? false;
+    }
     w.on('-lynx-invoke', async (event, method, params) => {
       try {
+        if (method === 'companion.open') {
+          opening ??= openCompanion().finally(() => {
+            opening = undefined;
+          });
+          event.sendReply({ ok: await opening });
+          return;
+        }
         if (method === 'window.close') {
           event.sendReply({ ok: true });
           w.close();
@@ -62,6 +79,7 @@ if (!app.requestSingleInstanceLock()) {
       }
     });
     w.on('closed', () => {
+      companion?.stop();
       stopAll();
       mainWindow = null;
     });

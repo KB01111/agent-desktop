@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { ImapFlow } from 'imapflow';
-import { simpleParser } from 'mailparser';
-import { createTransport } from 'nodemailer';
+import type { ImapFlow } from 'imapflow';
+import { runtime } from './runtime.ts';
 import type { Attachment, MailReceipt, MailSettings } from '../../shared/chat.ts';
 
 type Session = MailSettings & { password: string };
@@ -21,6 +20,7 @@ export function settings(input: MailSettings): MailSettings {
   return result;
 }
 function smtp(s: Session) {
+  const { createTransport } = runtime('nodemailer') as typeof import('nodemailer');
   return createTransport({
     host: 'smtp.gmail.com',
     port: 465,
@@ -34,6 +34,7 @@ function smtp(s: Session) {
   });
 }
 async function inbox<T>(s: Session, read: (client: ImapFlow) => Promise<T>) {
+  const { ImapFlow } = runtime('imapflow') as typeof import('imapflow');
   const client = new ImapFlow({
     host: 'imap.gmail.com',
     port: 993,
@@ -99,6 +100,7 @@ export function outgoing(
   };
 }
 export async function replyFrom(source: Buffer, r: MailReceipt) {
+  const { simpleParser } = runtime('mailparser') as typeof import('mailparser');
   const mail = await simpleParser(source, { skipImageLinks: true, skipTextToHtml: true });
   const from = mail.from?.value;
   const recipients = [mail.to ?? []].flat().flatMap((v) => v.value);

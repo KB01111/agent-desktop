@@ -1299,6 +1299,11 @@ export function Chat() {
             <Icon name="pen" color={dark ? '#f5f5f5' : '#273534'} />
             <text className="newLabel">New chat</text>
           </view>
+          <view className="row libraryLink" accessibility-role="button" accessibility-label="Quick Question"
+            bindtap={() => call('companion.open').catch(() => notify('Quick Question needs the Windows desktop build.'))}>
+            <Icon name="search" color="#dedede" />
+            <text className="rowTitle grow">Quick Question</text>
+          </view>
           <view
             className={'row libraryLink ' + (library ? 'chosen' : '')}
             accessibility-role="button"
@@ -1837,7 +1842,7 @@ export function Chat() {
                   <text className="hint grow">
                     Allow planning and saved note search? Helios can also read text files in a
                     folder you choose for one turn. File creation and online queries require
-                    confirmation.
+                    confirmation. Windows context and Freefall tasks also ask before running.
                   </text>
                   <Button label="Cancel" click={() => askTools(false)} />
                   <Button
