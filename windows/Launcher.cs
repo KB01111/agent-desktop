@@ -111,6 +111,8 @@ class Launcher
     [STAThread]
     static void Main(string[] args)
     {
+        // Legacy Framework adorner rendering paints over the glyphs and ignores SelectionTextBrush.
+        AppContext.SetSwitch("Switch.System.Windows.Controls.Text.UseAdornerForTextboxSelectionRendering", false);
         SetProcessDPIAware();
         if (args.Length == 0)
         {
@@ -353,8 +355,10 @@ class Launcher
     {
         bool empty = question.Text.Trim().Length == 0;
         Visible("Hint", question.Text.Length == 0);
-        Get<TextBlock>("Hint").Text = mode == "Search" ? "Search the web" : mode == "Live" || mode == "Preview" ? "Describe a computer task" :
+        string hint = mode == "Search" ? "Search the web" : mode == "Live" || mode == "Preview" ? "Describe a computer task" :
             Get<StackPanel>("Messages").Children.Count == 0 ? "Ask anything" : "Ask a follow-up";
+        Get<TextBlock>("Hint").Text = hint;
+        AutomationProperties.SetName(question, hint);
         Btn("Send").Content = busy ? "\uE71A" : empty ? "\uE722" : "\uE898";
         string title = busy ? "Stop" : empty ? "Select an area" : "Send";
         Btn("Send").ToolTip = title;

@@ -86,8 +86,13 @@ try {
     $bmp.Dispose()
   }
   Save-LauncherFrame 'png'
+  if ((Find-Control Question).Current.Name -ne 'Ask anything') {throw 'Missing initial prompt label'}
   $inputBox = (Find-Control Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
   $inputBox.SetValue('Hello ' + [char]0x00e5)
+  $textPattern = (Find-Control Question).GetCurrentPattern([Windows.Automation.TextPattern]::Pattern)
+  $textPattern.DocumentRange.Select()
+  Start-Sleep -Milliseconds 150
+  Save-LauncherFrame 'selection.png'
   Invoke-Control Send
   $message = Read-Request
   if ($message.mode -ne 'Gemini' -or $message.image -or $message.profile -or $message.text -ne ('Hello ' + [char]0x00e5)) {throw 'Unexpected request'}
@@ -95,10 +100,12 @@ try {
   Start-Sleep -Milliseconds 300
   if ($inputBox.Current.Value -or (Find-Control Answers).Current.IsOffscreen) {throw 'Answer did not render'}
   if ((Find-Control Answers).Current.Name -ne 'Native test response') {throw 'Missing accessible answer'}
+  if ((Find-Control Question).Current.Name -ne 'Ask a follow-up') {throw 'Stale prompt label'}
   Save-LauncherFrame 'answer.png'
   Invoke-Control Configure
   Save-LauncherFrame 'settings.png'
   $vendor = Find-Control Vendor
+  if ($vendor.Current.Name -ne 'Provider' -or $vendor.Current.LabeledBy.Current.Name -ne 'Provider') {throw 'Missing provider label'}
   $dropdown = $vendor.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
   $dropdown.Expand()
   Start-Sleep -Milliseconds 250

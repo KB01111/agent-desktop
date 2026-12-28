@@ -23,7 +23,7 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Background" Value="#FFDEBE"/><Setter Property="Foreground" Value="#152939"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#FFC08A"/><Setter TargetName="surface" Property="BorderThickness" Value="1"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="{StaticResource Amber}"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -37,6 +37,8 @@
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="CaretBrush" Value="{StaticResource Amber}"/>
       <Setter Property="SelectionBrush" Value="{StaticResource Amber}"/>
+      <Setter Property="SelectionTextBrush" Value="#241D18"/>
+      <Setter Property="SelectionOpacity" Value="1"/>
     </Style>
     <Style x:Key="Choice" TargetType="MenuItem">
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
@@ -89,11 +91,12 @@
       <StackPanel Name="Settings" Visibility="Collapsed" Margin="5,12,5,8">
         <TextBlock FontWeight="SemiBold" Text="API provider" FontSize="17"/>
         <TextBlock Text="Use a tool-capable model for Pi and a vision model for Freefall." Margin="0,4,0,10"/>
-        <ComboBox Name="Vendor" AutomationProperties.Name="Provider" Foreground="{StaticResource Ink}">
+        <TextBlock Name="ProviderLabel" Text="Provider" Margin="0,0,0,3"/>
+        <ComboBox Name="Vendor" AutomationProperties.Name="Provider" AutomationProperties.LabeledBy="{Binding ElementName=ProviderLabel}" Foreground="{StaticResource Ink}">
           <ComboBox.Template>
             <ControlTemplate TargetType="ComboBox">
               <Grid>
-                <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                   <ToggleButton.Template>
                     <ControlTemplate TargetType="ToggleButton">
                       <Border Name="Box" Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Height="33">

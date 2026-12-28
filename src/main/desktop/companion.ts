@@ -29,17 +29,12 @@ export async function answerQuestion(
 ) {
   if (r.mode === 'Search') return searchAnswer(r.text, signal);
   if (r.mode === 'Gemini' || r.mode === 'API key') {
-    const context = r.context === 'Windows MCP' ? await windowsSnapshot(signal) : undefined;
+    const desktopText = r.context === 'Windows MCP' ? await windowsSnapshot(signal) : undefined;
     signal.throwIfAborted();
+    const input = { history, desktopText, question: r.text };
     if (r.mode === 'API key')
-      return { text: await askProvider(r.profile, history, r.text, r.image, context, signal) };
-    return {
-      text: await quickQuestion(
-        JSON.stringify({ history, desktopText: context, question: r.text }),
-        r.image,
-        signal,
-      ),
-    };
+      return { text: await askProvider(r.profile, { ...input, image: r.image }, signal) };
+    return { text: await quickQuestion(JSON.stringify(input), r.image, signal) };
   }
   const p = profile(r.profile);
   if (r.mode === 'Preview' || r.mode === 'Live')

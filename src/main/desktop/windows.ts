@@ -150,10 +150,14 @@ export async function windowsSnapshot(cancel: AbortSignal) {
   }
 }
 
+export function validTask(task: unknown): task is string {
+  if (typeof task !== 'string' || !task.trim() || task.length > 1200) return false;
+  return !/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(task);
+}
+
 export function freefallLaunch(p: Profile, task: string, live: boolean) {
   const { vendor, model, url, key } = profile(p);
-  if (!task.trim() || task.length > 1200 || /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(task))
-    throw Error('Provide one short task.');
+  if (!validTask(task)) throw Error('Provide one short task.');
   const name = vendor.toUpperCase().replaceAll('-', '_');
   return {
     args: [

@@ -125,6 +125,23 @@ test('Freefall receives only its selected key in the subprocess environment and 
   assert.throws(() => freefallLaunch(sample, 'delete\nmore', true));
 });
 
+test('invalid Freefall tasks are rejected before asking for approval or starting a process', async (t) => {
+  const confirm = t.mock.fn(dialog.showMessageBox);
+  const actions = desktopActions(
+    { ...dialog, showMessageBox: confirm },
+    {} as Answer,
+    new AbortController().signal,
+    {},
+    sample,
+  );
+  for (const task of [null, 1, '   ', 'multi\nline', 'hidden\u202etext', 'x'.repeat(1201)]) {
+    assert.deepEqual(await actions('control_desktop', { task }), {
+      error: 'Use a short single-line task.',
+    });
+  }
+  assert.equal(confirm.mock.callCount(), 0);
+});
+
 test('declining computer control or Windows context stops before launching a tool', async () => {
   const answer = { agent: { model: 'fixture' } } as Answer;
   const actions = desktopActions(dialog, answer, new AbortController().signal, {}, sample);

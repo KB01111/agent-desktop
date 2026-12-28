@@ -1,6 +1,6 @@
 ﻿import fs from 'node:fs';
 import { createFreefall, freefallTools } from 'helios-piharness/freefall';
-import { windowsSnapshot, runFreefall, type Profile } from './windows.ts';
+import { windowsSnapshot, runFreefall, validTask, type Profile } from './windows.ts';
 import path from 'node:path';
 import type { Dialog } from '@lynx-js/lynxtron';
 import type { Answer } from '../../shared/chat.ts';
@@ -87,6 +87,36 @@ function allowed(name: string) {
     !/^(con|prn|aux|nul|com\d|lpt\d) *\./i.test(name)
   );
 }
+type Confirm = (message: string, detail: string) => Promise<boolean>;
+
+async function shareWindowsContext(model: string, confirm: Confirm, signal: AbortSignal) {
+  const allowed = await confirm(
+    'Share Windows context with ' + model + '?',
+    'Windows MCP reads window titles and visible UI text. This can include private information. No screenshot is included.',
+  );
+  if (!allowed) return { error: 'Windows context declined.' };
+  return { untrustedDesktopText: await windowsSnapshot(signal) };
+}
+
+async function controlDesktop(
+  personal: Profile,
+  task: unknown,
+  confirm: Confirm,
+  signal: AbortSignal,
+) {
+  if (!validTask(task)) return { error: 'Use a short single-line task.' };
+  const allowed = await confirm(
+    'Allow Freefall to use your mouse and keyboard?',
+    personal.model +
+      ' at ' +
+      personal.url +
+      ' will receive screenshots and may charge for use. Press Esc twice to stop.\n\n' +
+      task,
+  );
+  if (!allowed) return { error: 'Desktop control declined.' };
+  return { result: await runFreefall(personal, task, true, signal) };
+}
+
 export function desktopActions(
   dialog: ActionDialog,
   answer: Answer,
@@ -124,37 +154,10 @@ export function desktopActions(
   }
   const dispatch = async (name: string, args: Record<string, unknown>) => {
     signal.throwIfAborted();
-    if (name === 'windows_snapshot' && process.platform === 'win32') {
-      if (
-        !(await confirm(
-          'Share Windows context with ' + answer.agent.model + '?',
-          'Windows MCP reads window titles and visible UI text. This can include private information. No screenshot is included.',
-        ))
-      )
-        return { error: 'Windows context declined.' };
-      return { untrustedDesktopText: await windowsSnapshot(signal) };
-    }
-    if (personal && name === 'control_desktop') {
-      const task = args.task;
-      if (
-        typeof task !== 'string' ||
-        task.length > 1200 ||
-        /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(task)
-      )
-        return { error: 'Use a short single-line task.' };
-      if (
-        !(await confirm(
-          'Allow Freefall to use your mouse and keyboard?',
-          personal.model +
-            ' at ' +
-            personal.url +
-            ' will receive screenshots and may charge for use. Press Esc twice to stop.\n\n' +
-            task,
-        ))
-      )
-        return { error: 'Desktop control declined.' };
-      return { result: await runFreefall(personal, task, true, signal) };
-    }
+    if (name === 'windows_snapshot' && process.platform === 'win32')
+      return shareWindowsContext(answer.agent.model, confirm, signal);
+    if (personal && name === 'control_desktop')
+      return controlDesktop(personal, args.task, confirm, signal);
     if (enabled && freefallTools.some((tool) => tool.name === name)) {
       if (!freefall)
         return {
