@@ -35,15 +35,21 @@ if (!app.requestSingleInstanceLock()) {
     });
     mainWindow = w;
     let companion = startCompanion(app.getPath('userData'), dialog, app.isPackaged);
+    let opening: Promise<boolean> | undefined;
+    async function openCompanion() {
+      if (await companion?.show()) return true;
+      if (mainWindow !== w) return false;
+      companion?.stop();
+      companion = startCompanion(app.getPath('userData'), dialog, app.isPackaged);
+      return (await companion?.show()) ?? false;
+    }
     w.on('-lynx-invoke', async (event, method, params) => {
       try {
         if (method === 'companion.open') {
-          if (!companion?.show()) {
-            companion?.stop();
-            companion = startCompanion(app.getPath('userData'), dialog, app.isPackaged);
-            if (!companion?.show()) throw Error();
-          }
-          event.sendReply({ok:true});
+          opening ??= openCompanion().finally(() => {
+            opening = undefined;
+          });
+          event.sendReply({ ok: await opening });
           return;
         }
         if (method === 'window.close') {

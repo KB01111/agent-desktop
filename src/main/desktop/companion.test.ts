@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { answerQuestion } from './companion.ts';
+import { answerQuestion, connectCompanion } from './companion.ts';
 import { profile, freefallLaunch } from './windows.ts';
 import { desktopActions } from './actions.ts';
 import { cards } from './results.ts';
@@ -20,6 +21,83 @@ const dialog = {
   showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
   showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
 };
+
+test('opening requires a matching native visibility acknowledgement', async (t) => {
+  for (const [script, expected] of [
+    ['process.exit(7)', false],
+    [`process.stdin.once('data', () => console.log(JSON.stringify({id: 42,shown:true})))`, false],
+    [
+      `process.stdin.once('data', data => console.log(JSON.stringify({id: JSON.parse(data).id,shown:true})))`,
+      true,
+    ],
+  ] as const) {
+    const child = spawn(process.execPath, ['-e', script], {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    t.after(() => {
+      child.kill();
+    });
+    const companion = connectCompanion(child, os.tmpdir(), dialog);
+    assert.equal(await companion.show(), expected);
+    companion.stop();
+    assert.equal(await companion.show(), false);
+  }
+});
+
+test('explicit API key mode sends one image to the selected provider without tools', async (t) => {
+  const image = 'iVBORw0KGgo=';
+  const history = [{ role: 'user' as const, content: 'First question' }];
+  const request = t.mock.method(globalThis, 'fetch', async (url: string, opts: RequestInit) => {
+    const body = JSON.parse(String(opts.body));
+    const headers = new Headers(opts.headers);
+    assert.equal(opts.redirect, 'error');
+    assert.ok(!JSON.stringify(body).includes(sample.key));
+    assert.equal(body.tools, undefined);
+    assert.equal(body.model, sample.model);
+    assert.deepEqual(body.messages[0], history[0]);
+    const part = body.messages[1].content[1];
+    if (url === 'https://api.anthropic.com/v1/messages') {
+      assert.equal(headers.get('x-api-key'), sample.key);
+      assert.equal(part.source.data, image);
+      return Response.json({ content: [{ type: 'text', text: 'vision' }] });
+    }
+    assert.equal(url, sample.url + '/chat/completions');
+    assert.equal(headers.get('authorization'), 'Bearer ' + sample.key);
+    assert.equal(part.image_url.url, 'data:image/png;base64,' + image);
+    return Response.json({ choices: [{ message: { content: 'vision' } }] });
+  });
+  for (const vendor of ['openai-compatible', 'anthropic']) {
+    const result = await answerQuestion(
+      { id: 1, mode: 'API key', text: 'Describe this.', image, profile: { ...sample, vendor } },
+      history,
+      os.tmpdir(),
+      dialog,
+      new AbortController().signal,
+    );
+    assert.equal(result.text, 'vision');
+  }
+  assert.equal(request.mock.callCount(), 2);
+});
+
+test('API key errors never echo raw upstream responses or try another endpoint', async (t) => {
+  const request = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(sample.key, { status: 401 }),
+  );
+  await assert.rejects(
+    answerQuestion(
+      { id: 1, mode: 'API key', text: 'Hello', profile: sample },
+      [],
+      os.tmpdir(),
+      dialog,
+      new AbortController().signal,
+    ),
+    (error: Error) => error.message.includes('401') && !error.message.includes(sample.key),
+  );
+  assert.equal(request.mock.callCount(), 1);
+});
 
 test('provider validation binds presets and restricts custom endpoint credentials', () => {
   assert.equal(profile({ ...sample, vendor: 'openai' }).url, 'https://api.openai.com/v1');

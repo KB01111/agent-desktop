@@ -9,6 +9,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -33,6 +34,9 @@ class Launcher
     public class Reply
     {
         public bool show { get; set; }
+        public int approval { get; set; }
+        public string kind { get; set; }
+        public string message { get; set; }
         public int id { get; set; }
         public string error { get; set; }
         public string text { get; set; }
@@ -51,38 +55,105 @@ class Launcher
     string mode = "Gemini", context;
     BitmapSource image;
     bool busy, selecting, returnAfterAnswer;
+    static System.Diagnostics.Process host;
+    static bool exiting;
+    static StreamReader input;
+    static StreamWriter output;
     T Get<T>(string name) where T : FrameworkElement { return (T)panel.FindName(name); }
     Button Btn(string name) { return Get<Button>(name); }
     void Click(string name, Action action) { Btn(name).Click += (s, e) => action(); }
     void Visible(string name, bool value) { Get<FrameworkElement>(name).Visibility = value ? Visibility.Visible : Visibility.Collapsed; }
-    void Notice(string text) { Get<TextBlock>("Notice").Text = text; Visible("Notice", !String.IsNullOrEmpty(text)); }
+    void Announce(FrameworkElement element)
+    {
+        if (!element.IsVisible || !AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged)) return;
+        var peer = UIElementAutomationPeer.CreatePeerForElement(element);
+        if (peer != null) peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+    void Notice(string text)
+    {
+        var notice = Get<TextBlock>("Notice");
+        notice.Text = text;
+        Visible("Notice", !String.IsNullOrEmpty(text));
+        Announce(notice);
+    }
     static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = 32000000 }; }
-    static void Write(object obj) { Console.WriteLine(Json().Serialize(obj)); Console.Out.Flush(); }
+    static void Write(object obj)
+    {
+        try { output.WriteLine(Json().Serialize(obj)); output.Flush(); }
+        catch (IOException) { Application.Current.Shutdown(); }
+    }
+
+    static void StartHost()
+    {
+        string node = null;
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+        {
+            string path = dir.Trim().Trim('"');
+            if (path.Length < 3 || path[1] != ':' || path[2] != '\\') continue;
+            var candidate = Path.Combine(path, "node.exe");
+            if (File.Exists(candidate)) { node = candidate; break; }
+        }
+        if (node == null) throw new FileNotFoundException();
+        var start = new System.Diagnostics.ProcessStartInfo(node, "standalone.cjs")
+        {
+            WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory,
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+            StandardOutputEncoding = new UTF8Encoding(false)
+        };
+        start.EnvironmentVariables.Remove("NODE_OPTIONS");
+        start.EnvironmentVariables.Remove("NODE_PATH");
+        host = System.Diagnostics.Process.Start(start);
+        input = host.StandardOutput;
+        output = new StreamWriter(host.StandardInput.BaseStream, new UTF8Encoding(false));
+    }
 
     [STAThread]
     static void Main(string[] args)
     {
         SetProcessDPIAware();
-        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)));
+        if (args.Length == 0)
+        {
+            try { StartHost(); }
+            catch { MessageBox.Show("Install Node.js 24 and keep Quick Question beside standalone.cjs.", "Quick Question"); return; }
+        }
+        else
+        {
+            input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+            output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+        }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var launcher = new Launcher(args[0]);
+        var launcher = new Launcher(host == null ? args[0] :
+            Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "AgentDesktop", "QuickQuestion"));
         var reader = new Thread(launcher.Read) { IsBackground = true };
         reader.Start();
         app.Run();
         UnregisterHotKey(launcher.handle, 1);
+        if (host != null)
+        {
+            output.Close();
+            if (!host.WaitForExit(3500)) host.Kill();
+            host.Dispose();
+        }
     }
     void Read()
     {
-        using (var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8))
+        try
         {
             string line;
-            while ((line = input.ReadLine()) != null)
+            while (!exiting && (line = input.ReadLine()) != null)
             {
                 var reply = Json().Deserialize<Reply>(line);
                 panel.Dispatcher.Invoke(new Action(() => Receive(reply)));
             }
         }
-        panel.Dispatcher.BeginInvoke(new Action(() => Application.Current.Shutdown()));
+        catch (IOException) { }
+        catch (OperationCanceledException) { }
+        if (exiting) return;
+        panel.Dispatcher.BeginInvoke(new Action(() => {
+            if (host != null && !exiting) MessageBox.Show("Quick Question stopped. Check Node.js 24 and the companion files.", "Quick Question");
+            Application.Current.Shutdown();
+        }));
     }
 
     Launcher(string directory)
@@ -121,13 +192,13 @@ class Launcher
                 if (busy) Cancel(); else if (Get<StackPanel>("Settings").IsVisible) Settings(false); else Hide();
             }
         };
-        panel.Closing += (s, e) => { if (!panel.Dispatcher.HasShutdownStarted) { e.Cancel = true; Reset(); Hide(); } };
+        panel.Closing += (s, e) => { if (!exiting && !panel.Dispatcher.HasShutdownStarted) { e.Cancel = true; Dismiss(); } };
         question.TextChanged += (s, e) => Refresh();
         question.PreviewKeyDown += (s, e) =>
         {
             if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; if (!busy) Ask(); }
         };
-        Click("Dismiss", () => { Reset(); Hide(); });
+        Click("Dismiss", Dismiss);
         Click("Minimize", Hide);
         Click("NewChat", Reset);
         Click("Configure", () => Settings(true));
@@ -142,7 +213,7 @@ class Launcher
         Click("Share", () => Menu("Share", new[] { "Window", "Screen", "Area" }, Attach));
         Click("Add", () => Menu("Add", new[] { "Image file", "Windows MCP" }, Attach));
         Click("Attachment", () => { Detach(); Notice(null); question.Focus(); });
-        Click("Mode", () => Menu("Mode", new[] { "Gemini", "Search", "Pi", "Preview", "Live" }, Choose));
+        Click("Mode", () => Menu("Mode", new[] { "Gemini", "API key", "Search", "Pi", "Preview", "Live" }, Choose));
         Refresh();
     }
 
@@ -172,8 +243,20 @@ class Launcher
         panel.Show(); panel.Activate(); SetForegroundWindow(handle);
         question.Focus(); Keyboard.Focus(question);
     }
+    void Dismiss()
+    {
+        Reset();
+        if (host == null) { Hide(); return; }
+        exiting = true;
+        Application.Current.Shutdown();
+    }
     void Hide()
     {
+        if (host != null && Get<TextBlock>("Shortcut").Text == "Shortcut busy")
+        {
+            Notice("Both shortcuts are busy. Close with × and reopen Quick Question when needed.");
+            return;
+        }
         if (Get<StackPanel>("Settings").IsVisible) Settings(false);
         if (context != null) Notice(null);
         Detach();
@@ -221,10 +304,15 @@ class Launcher
     }
     void Menu(string name, string[] items, Action<string> select)
     {
-        var menu = new ContextMenu { PlacementTarget = Btn(name), Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var menu = new ContextMenu
+        {
+            PlacementTarget = Btn(name), Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            Background = (Brush)panel.Resources["Surface"], BorderBrush = (Brush)panel.Resources["Edge"],
+            FontFamily = panel.FontFamily, FontSize = 14, Padding = new Thickness(4)
+        };
         foreach (string value in items)
         {
-            var item = new MenuItem { Header = Label(value), Padding = new Thickness(10, 6, 14, 6) };
+            var item = new MenuItem { Header = Label(value), Style = (Style)panel.Resources["Choice"] };
             item.Click += (s, e) => select(value);
             menu.Items.Add(item);
         }
@@ -239,6 +327,7 @@ class Launcher
             case "Area": return "Select an area";
             case "Search": return "Search · Gemini + web";
             case "Gemini": return "Gemini · Google account";
+            case "API key": return "Quick Question · API key";
             case "Pi": return "Pi agent · API key";
             case "Preview": return "Freefall · dry run";
             case "Live": return "Freefall · live control";
@@ -248,12 +337,15 @@ class Launcher
     }
     void Choose(string value)
     {
+        string draft = question.Text;
         Reset(); mode = value; Btn("Mode").Content = value + "  ▾";
+        question.Text = draft;
+        question.CaretIndex = draft.Length;
         if (value == "Search") Notice("Sends the query to Wikipedia or configured Tavily, then to Gemini.");
         if (value != "Gemini" && value != "Search")
         {
             if (account == null) Settings(true);
-            else Notice(Label(value) + "   ·   " + account.model + "   ·   " + new Uri(account.url).Host);
+            else Notice(account.model + "   ·   " + new Uri(account.url).Host + "   ·   API charges may apply");
         }
         Refresh();
     }
@@ -267,15 +359,16 @@ class Launcher
         string title = busy ? "Stop" : empty ? "Select an area" : "Send";
         Btn("Send").ToolTip = title;
         AutomationProperties.SetName(Btn("Send"), title);
-        Btn("Send").IsEnabled = busy || !empty || mode == "Gemini";
-        foreach (string name in new[] { "Share", "Add" }) { Visible(name, mode == "Gemini"); Btn(name).IsEnabled = !busy; }
+        Btn("Send").IsEnabled = busy || !empty || CanAttach;
+        foreach (string name in new[] { "Share", "Add" }) { Visible(name, CanAttach); Btn(name).IsEnabled = !busy; }
         foreach (string name in new[] { "Mode", "Configure" }) Btn(name).IsEnabled = !busy;
         question.IsReadOnly = busy;
     }
 
+    bool CanAttach { get { return mode == "Gemini" || (mode == "API key" && account != null); } }
     void Attach(string kind)
     {
-        if (busy || mode != "Gemini") return;
+        if (busy || !CanAttach) return;
         Detach();
         selecting = true;
         try
@@ -309,7 +402,8 @@ class Launcher
             else Btn("Attachment").ToolTip = "Reads visible UI text when sent. Click to remove.";
             chip.Children.Add(new TextBlock { Text = Label(kind) + "    ×", VerticalAlignment = VerticalAlignment.Center });
             Btn("Attachment").Content = chip; Visible("Attachment", true);
-            Notice("Shared with Gemini once when you send. Click the attachment to remove.");
+            var destination = mode == "Gemini" ? "Gemini" : new Uri(account.url).Host;
+            Notice("Shared with " + destination + " once when you send. Click the attachment to remove.");
         }
         catch { Detach(); Notice("Capture failed. Try selecting an area."); }
         finally { selecting = false; panel.Show(); panel.Activate(); question.Focus(); }
@@ -327,6 +421,7 @@ class Launcher
     {
         Write(new { mode = "Reset" }); request++; busy = false;
         Get<StackPanel>("Messages").Children.Clear(); Settings(false);
+        AutomationProperties.SetName(Get<ScrollViewer>("Answers"), "");
         question.Clear(); Detach(); Refresh();
     }
     void Ask()
@@ -361,7 +456,27 @@ class Launcher
     }
     void Receive(Reply reply)
     {
-        if (reply.show) { Show(); return; }
+        if (reply.approval != 0 && host != null)
+        {
+            string decision = "";
+            if (busy && reply.kind == "confirm" &&
+                MessageBox.Show(panel, reply.message, "Allow once?", MessageBoxButton.YesNo,
+                    MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                decision = "allow";
+            if (busy && reply.kind == "folder")
+            {
+                using (var picker = new System.Windows.Forms.FolderBrowserDialog { Description = reply.message })
+                    if (picker.ShowDialog() == System.Windows.Forms.DialogResult.OK) decision = picker.SelectedPath;
+            }
+            Write(new { approval = reply.approval, decision = decision });
+            return;
+        }
+        if (reply.show)
+        {
+            Show();
+            Write(new { id = reply.id, shown = panel.IsVisible || selecting });
+            return;
+        }
         if (reply.id != request || !busy) return;
         busy = false;
         if (returnAfterAnswer) Show();
@@ -372,8 +487,8 @@ class Launcher
         list.Children.Add(new Border
         {
             Child = prompt,
-            CornerRadius = new CornerRadius(14, 4, 14, 14),
-            Background = new SolidColorBrush(Color.FromRgb(232, 237, 243)),
+            CornerRadius = new CornerRadius(10, 3, 10, 10),
+            Background = (Brush)panel.Resources["Surface"],
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(56, 8, 0, 10),
             Padding = new Thickness(14, 9, 14, 9)
@@ -386,7 +501,7 @@ class Launcher
             var content = new StackPanel();
             content.Children.Add(new TextBlock { Text = card.title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             content.Children.Add(Paragraph(card.body));
-            var link = new Button { Content = uri.Host + "  ↗", ToolTip = uri.AbsoluteUri, Foreground = Brushes.RoyalBlue, HorizontalAlignment = HorizontalAlignment.Left };
+            var link = new Button { Content = uri.Host + "  ↗", ToolTip = uri.AbsoluteUri, Foreground = (Brush)panel.Resources["Amber"], HorizontalAlignment = HorizontalAlignment.Left };
             link.Click += (s, e) =>
             {
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
@@ -396,9 +511,10 @@ class Launcher
             list.Children.Add(new Border
             {
                 Child = content,
-                CornerRadius = new CornerRadius(14),
+                CornerRadius = new CornerRadius(10),
                 BorderThickness = new Thickness(1),
-                BorderBrush = Brushes.Gainsboro,
+                BorderBrush = (Brush)panel.Resources["Edge"],
+                Background = (Brush)panel.Resources["Surface"],
                 Padding = new Thickness(12),
                 Margin = new Thickness(0, 4, 0, 4)
             });
@@ -406,6 +522,8 @@ class Launcher
         while (list.Children.Count > 42) list.Children.RemoveAt(0);
         Visible("Answers", true); question.Clear(); Refresh();
         var scroll = Get<ScrollViewer>("Answers"); scroll.UpdateLayout(); prompt.BringIntoView();
+        AutomationProperties.SetName(scroll, reply.text);
+        Announce(scroll);
         if (panel.IsActive) question.Focus();
     }
     TextBox Paragraph(string text)

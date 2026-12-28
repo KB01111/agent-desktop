@@ -12,7 +12,10 @@ test('folder tools constrain reads, require approval and create exclusively', as
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   let picks = 0,
     allow = false;
-  const raced = path.join(folder, 'raced.txt');
+  // Windows runners can return an 8.3 alias for TEMP. The picker resolves it
+  // before displaying an approval or reporting the created path.
+  const resolved = fs.realpathSync.native(folder);
+  const raced = path.join(resolved, 'raced.txt');
   const controller = new AbortController();
   const answer = {} as Answer;
   const run = desktopActions(
@@ -30,7 +33,7 @@ test('folder tools constrain reads, require approval and create exclusively', as
     answer,
     controller.signal,
   );
-  const target = path.join(folder, 'hello.md');
+  const target = path.join(resolved, 'hello.md');
   for (const filename of [
     '..\\bad.txt',
     'C:\\bad.txt',
@@ -65,7 +68,7 @@ test('folder tools constrain reads, require approval and create exclusively', as
 test('failed creation cleans up partial output and reports its path if cleanup fails', async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-files-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  const target = path.join(folder, 'report.txt');
+  const target = path.join(fs.realpathSync.native(folder), 'report.txt');
   const answer = {} as Answer;
   const run = desktopActions(
     {

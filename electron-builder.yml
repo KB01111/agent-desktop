@@ -20,8 +20,11 @@ extraResources:
       - '**/*'
   - from: licenses
     to: licenses
-  - from: dist/companion/QuickQuestion.exe
-    to: companion/QuickQuestion.exe
+  - from: dist/companion
+    to: companion
+    filter:
+      - QuickQuestion.exe
+      - standalone.cjs
   - from: dist/pi/sidecar.mjs
     to: pi/sidecar.mjs
 asar: true

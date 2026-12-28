@@ -2,9 +2,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Quick Question"
         Width="618" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize"
         ShowInTaskbar="False" Topmost="True" AllowsTransparency="True" Background="Transparent"
-        FontFamily="Segoe UI" Foreground="#20242A" FontSize="14" UseLayoutRounding="True">
+        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#F6F4EF" TextOptions.TextFormattingMode="Display" FontSize="14" UseLayoutRounding="True">
   <Window.Resources>
+    <SolidColorBrush x:Key="Ink" Color="#F6F4EF"/>
+    <SolidColorBrush x:Key="Muted" Color="#C4C5CC"/>
+    <SolidColorBrush x:Key="Amber" Color="#FFC08A"/>
+    <SolidColorBrush x:Key="Surface" Color="#FF333640"/>
+    <SolidColorBrush x:Key="Edge" Color="#30FFFFFF"/>
     <Style TargetType="Button">
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Padding" Value="9,5"/>
       <Setter Property="MinHeight" Value="30"/>
@@ -12,12 +18,12 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="surface" CornerRadius="16" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+            <Border x:Name="surface" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
               <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Background" Value="#CDDDF9"/><Setter Property="Foreground" Value="#152939"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#2665CD"/><Setter TargetName="surface" Property="BorderThickness" Value="1"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Background" Value="#FFDEBE"/><Setter Property="Foreground" Value="#152939"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#FFC08A"/><Setter TargetName="surface" Property="BorderThickness" Value="1"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -26,69 +32,137 @@
     </Style>
     <Style TargetType="TextBox">
       <Setter Property="Padding" Value="6,4"/>
-      <Setter Property="BorderBrush" Value="#C9D1DD"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
+      <Setter Property="Background" Value="#B0121419"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="CaretBrush" Value="{StaticResource Amber}"/>
+      <Setter Property="SelectionBrush" Value="{StaticResource Amber}"/>
+    </Style>
+    <Style x:Key="Choice" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="MenuItem">
+            <Border Name="Row" Background="Transparent" CornerRadius="5" Padding="12,7">
+              <ContentPresenter ContentSource="Header"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="#434650"/>
+                <Setter Property="Foreground" Value="{StaticResource Amber}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
-  <Border Margin="18" CornerRadius="29" BorderThickness="1.4" Background="#F4FFFFFF" Padding="8">
-    <Border.Effect><DropShadowEffect BlurRadius="17" ShadowDepth="4" Opacity=".23" Color="#172D4D"/></Border.Effect>
-    <Border.BorderBrush>
-      <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
-        <GradientStop Color="#6C9CFB" Offset="0"/><GradientStop Color="#CCDDFC" Offset=".29"/>
-        <GradientStop Color="#E1E7EF" Offset=".48"/><GradientStop Color="#79D3AF" Offset=".79"/><GradientStop Color="#F3C981" Offset="1"/>
+  <Border Margin="18" CornerRadius="19" BorderThickness="1" BorderBrush="#44FFFFFF" Padding="14,9,14,13">
+    <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity=".40" Color="#090A11"/></Border.Effect>
+    <Border.Background>
+      <LinearGradientBrush StartPoint="0,0" EndPoint=".85,.5">
+        <GradientStop Color="#F4383030" Offset="0"/>
+        <GradientStop Color="#EF23252D" Offset=".45"/>
+        <GradientStop Color="#EF1D2028" Offset="1"/>
       </LinearGradientBrush>
-    </Border.BorderBrush>
+    </Border.Background>
     <StackPanel>
-      <Grid Name="Header" Background="Transparent" Margin="4,0,4,6" Height="40">
-        <Button Name="NewChat" HorizontalAlignment="Left" ToolTip="New question" AutomationProperties.Name="New question">
-          <Path Data="M 12,0 C 13.8,8 16,10.2 24,12 C 16,13.8 13.8,16 12,24 C 10.2,16 8,13.8 0,12 C 8,10.2 10.2,8 12,0 Z">
-            <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#45B5A2"/><GradientStop Color="#2866E8" Offset=".7"/></LinearGradientBrush></Path.Fill>
-          </Path>
-        </Button>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <TextBlock Text="Quick Question" Foreground="#505760" VerticalAlignment="Center" Margin="0,0,10,0"/>
-          <Border CornerRadius="4" Background="#E9EBEF" Padding="5,2"><TextBlock Name="Shortcut" FontSize="12" Foreground="#535963"/></Border>
+      <Grid Name="Header" Background="Transparent" Height="33" Margin="3,0,-5,3">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <Canvas Width="25" Height="22" Margin="0,0,9,0">
+            <Path Data="M2,13 A10.5,10.5 0 0 1 23,13 Z" Fill="{StaticResource Amber}"/>
+            <Path Data="M1,16 L24,16 M6,19.5 L19,19.5" Stroke="#F79864" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+          </Canvas>
+          <TextBlock Text="Helios" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+          <Border CornerRadius="5" BorderThickness="1" BorderBrush="{StaticResource Edge}" Margin="12,1,0,0" Padding="6,1">
+            <TextBlock Name="Shortcut" FontSize="11" Foreground="{StaticResource Muted}"/>
+          </Border>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+          <Button Name="NewChat" FontFamily="Segoe MDL2 Assets" Content="&#xE70F;" ToolTip="New question" AutomationProperties.Name="New question"/>
           <Button Name="Configure" FontFamily="Segoe MDL2 Assets" Content="&#xE713;" ToolTip="API provider settings" AutomationProperties.Name="API provider settings"/>
-          <Button Name="Minimize" Content="─" ToolTip="Hide" AutomationProperties.Name="Hide"/>
-          <Button Name="Dismiss" Content="×" FontSize="20" Padding="8,0" ToolTip="Clear and close" AutomationProperties.Name="Clear and close"/>
+          <Rectangle Width="1" Height="14" Fill="{StaticResource Edge}" Margin="6,0"/>
+          <Button Name="Minimize" FontFamily="Segoe MDL2 Assets" Content="&#xE921;" FontSize="11" ToolTip="Hide" AutomationProperties.Name="Hide"/>
+          <Button Name="Dismiss" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;" FontSize="11" ToolTip="Clear and close" AutomationProperties.Name="Clear and close"/>
         </StackPanel>
       </Grid>
-      <StackPanel Name="Settings" Visibility="Collapsed" Margin="16,0,16,14">
-        <TextBlock FontWeight="SemiBold" Text="Pi and Freefall" FontSize="17"/>
+      <StackPanel Name="Settings" Visibility="Collapsed" Margin="5,12,5,8">
+        <TextBlock FontWeight="SemiBold" Text="API provider" FontSize="17"/>
         <TextBlock Text="Use a tool-capable model for Pi and a vision model for Freefall." Margin="0,4,0,10"/>
-        <ComboBox Name="Vendor" Padding="6,4"/>
+        <ComboBox Name="Vendor" AutomationProperties.Name="Provider" Foreground="{StaticResource Ink}">
+          <ComboBox.Template>
+            <ControlTemplate TargetType="ComboBox">
+              <Grid>
+                <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                  <ToggleButton.Template>
+                    <ControlTemplate TargetType="ToggleButton">
+                      <Border Name="Box" Background="{StaticResource Surface}" BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Height="33">
+                        <TextBlock Text="▾" Margin="10,0" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Amber}"/>
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Amber}"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" Margin="9,0,26,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+                  <Border Background="{StaticResource Surface}" BorderThickness="1" BorderBrush="{StaticResource Edge}" Padding="4" CornerRadius="6" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                    <ScrollViewer MaxHeight="180"><ItemsPresenter/></ScrollViewer>
+                  </Border>
+                </Popup>
+              </Grid>
+            </ControlTemplate>
+          </ComboBox.Template>
+          <ComboBox.ItemContainerStyle>
+            <Style TargetType="ComboBoxItem">
+              <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="ComboBoxItem">
+                    <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="8,5"><ContentPresenter/></Border>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+              <Setter Property="Background" Value="Transparent"/>
+              <Style.Triggers>
+                <Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="#434650"/></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{StaticResource Amber}"/></Trigger>
+              </Style.Triggers>
+            </Style>
+          </ComboBox.ItemContainerStyle>
+        </ComboBox>
         <TextBlock Text="Endpoint" Margin="0,8,0,3"/>
         <TextBox Name="Endpoint" AutomationProperties.Name="Endpoint"/>
         <TextBlock Text="Model ID" Margin="0,8,0,3"/>
         <TextBox Name="Model" AutomationProperties.Name="Model ID"/>
         <TextBlock Text="API key" Margin="0,8,0,3"/>
-        <PasswordBox Name="Secret" Padding="6,4" AutomationProperties.Name="API key"/>
-        <TextBlock TextWrapping="Wrap" Foreground="#515B67" Margin="0,8,0,8" Text="Saved with Windows encryption for this account. Replace the key when changing providers. Gemini Quick Question uses your separate Google sign-in through agy login."/>
+        <PasswordBox Name="Secret" Background="#B0121419" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Edge}" CaretBrush="{StaticResource Amber}" Padding="6,4" AutomationProperties.Name="API key"/>
+        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,8" Text="Saved with Windows encryption for this account. Replace the key when changing providers. Gemini Quick Question uses your separate Google sign-in through agy login."/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Name="Forget" Content="Forget key" Foreground="#9C3222"/>
+          <Button Name="Forget" Content="Forget key" Foreground="#FFAC95"/>
           <Button Name="Back" Content="Cancel" Margin="8,0"/>
-          <Button Name="Save" Content="Save provider" Background="#DCE9FC" Padding="15,6"/>
+          <Button Name="Save" Content="Save provider" Background="{StaticResource Amber}" Foreground="#221D19" Padding="15,6"/>
         </StackPanel>
       </StackPanel>
-      <ScrollViewer Name="Answers" Visibility="Collapsed" MaxHeight="326" VerticalScrollBarVisibility="Auto" Margin="10,0,6,9">
+      <ScrollViewer Name="Answers" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" MaxHeight="326" VerticalScrollBarVisibility="Auto" Margin="10,0,6,9">
         <StackPanel Name="Messages" Margin="8,4,8,8"/>
       </ScrollViewer>
-      <TextBlock Name="Notice" Visibility="Collapsed" TextWrapping="Wrap" Margin="14,2,14,9" Foreground="#445774"/>
-      <Border Name="Composer" CornerRadius="22" Background="#EBEFF2F6" BorderBrush="#DDE2E9" BorderThickness="1" Padding="12,10,12,10">
+      <TextBlock Name="Notice" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" TextWrapping="Wrap" Margin="14,2,14,9" Foreground="{StaticResource Amber}"/>
+      <Border Name="Composer">
         <StackPanel>
-          <Button Name="Attachment" HorizontalAlignment="Left" Visibility="Collapsed" Background="#D8E5FF" ToolTip="Remove attachment"/>
-          <Grid Margin="6,4,4,12">
-            <TextBlock Name="Hint" Text="Ask anything" Foreground="#60666D" FontSize="19"/>
-            <TextBox Name="Question" FontSize="19" Background="Transparent" BorderThickness="0" Padding="0" CaretBrush="#2465D1" TextWrapping="Wrap" MaxLength="12000" AcceptsReturn="True" MinHeight="38" MaxHeight="102" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Ask anything"/>
+          <Button Name="Attachment" HorizontalAlignment="Left" Visibility="Collapsed" Background="{StaticResource Surface}" Margin="3,8,0,0" ToolTip="Remove attachment"/>
+          <Grid Margin="3,13,3,14">
+            <TextBlock Name="Hint" Text="Ask anything" Foreground="#C4C5CC" FontSize="20" Margin="2,0"/>
+            <TextBox Name="Question" FontSize="20" Background="Transparent" BorderThickness="0" Padding="0" TextWrapping="Wrap" MaxLength="12000" AcceptsReturn="True" MinHeight="33" MaxHeight="102" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Ask anything"/>
           </Grid>
-          <DockPanel LastChildFill="False">
-            <Button Name="Mode" DockPanel.Dock="Right" Content="Gemini  ▾" FontWeight="SemiBold" ToolTip="Choose Gemini, Pi, search or Freefall"/>
-            <Button Name="Send" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Content="&#xE722;" FontSize="18" ToolTip="Select an area" AutomationProperties.Name="Select an area"/>
-            <Button Name="Add" Content="+" FontSize="23" Padding="6,0" ToolTip="Attach an image or Windows context" AutomationProperties.Name="Add context"/>
-            <Button Name="Share" Background="#DFE4EB" Margin="6,0,0,0" Padding="12,6">
-              <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock FontWeight="SemiBold" Text="Share screen"/></StackPanel>
+          <DockPanel LastChildFill="False" Height="34">
+            <Button Name="Send" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Content="&#xE722;" Background="{StaticResource Amber}" Foreground="#241D18" Width="37" FontSize="17" ToolTip="Select an area" AutomationProperties.Name="Select an area"/>
+            <Button Name="Mode" Content="Gemini  ▾" Background="{StaticResource Surface}" Foreground="{StaticResource Ink}" Padding="12,4" FontWeight="SemiBold" ToolTip="Choose Gemini, API key, Pi, search or Freefall"/>
+            <Button Name="Share" Margin="7,0,0,0" Padding="9,4" ToolTip="Capture a window, display or area">
+              <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Share screen"/></StackPanel>
             </Button>
+            <Button Name="Add" FontFamily="Segoe MDL2 Assets" Content="&#xE723;" FontSize="16" ToolTip="Attach an image or Windows context" AutomationProperties.Name="Add context"/>
           </DockPanel>
         </StackPanel>
       </Border>

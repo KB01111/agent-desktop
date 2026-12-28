@@ -10,6 +10,9 @@ import type { Entry } from '../../shared/library.ts';
 import { runtime } from './runtime.ts';
 
 export function sidecarPath() {
+  if (typeof __filename === 'string' && path.basename(__filename) === 'standalone.cjs') {
+    return path.resolve(__dirname, '../pi/sidecar.mjs');
+  }
   const bundled = path.join(path.dirname(process.execPath), 'pi', 'sidecar.mjs');
   if (fs.existsSync(bundled)) return bundled;
   const file = runtime.resolve

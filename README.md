@@ -18,7 +18,18 @@ Do not distribute this installer or use it for sensitive accounts.
 
 ### Quick Question on Windows
 
-Start Agent Desktop and press **Alt + Space** from any app. If another launcher
+Helios opens as a compact translucent panel with a sunrise mark, charcoal
+background and amber actions. Choose the model or task in the lower left.
+Open `companion\QuickQuestion.exe` directly to run it with Node.js 24
+without loading Lynxtron or CEF. From source,
+run `npm ci` and `npm run build:companion`, then open
+`dist\companion\QuickQuestion.exe`. Keep the sibling `pi` directory and the
+companion files together. Press Esc to hide, Alt + Space to bring it back,
+and × to quit. The standalone app stores its own encrypted profile under
+`%LOCALAPPDATA%\AgentDesktop\QuickQuestion`. Run only one launcher at a time
+to avoid registering competing shortcuts.
+
+For the integrated version, start Agent Desktop and press **Alt + Space** from any app. If another launcher
 owns that shortcut, try **Ctrl + Alt + Space** or select **Quick Question** in
 the sidebar. The header shows the available shortcut. The desktop can stay
 minimized. Closing the desktop also exits the companion.
@@ -33,8 +44,9 @@ minimized. Closing the desktop also exits the companion.
   its display, or a rectangle you drag. The camera shortcut selects a rectangle.
   Hover over the thumbnail to review it or click to remove it. Protected windows
   can appear blank. Capture happens only when you choose it. Send shares the
-  selected image with Gemini once. **+** also accepts an image file.
-- **+ → Windows MCP** reads window titles and UI text when you send, including
+  selected image once with Gemini or your selected API provider.
+  The paperclip also accepts an image file.
+- **Paperclip → Windows MCP** reads window titles and UI text when you send, including
   potentially private information. Install [uv](https://docs.astral.sh/uv/)
   first. The first request uses uvx to download Windows MCP 0.8.5. Only Snapshot
   is enabled, without vision. Pi agent mode can request the same tool after
@@ -42,7 +54,10 @@ minimized. Closing the desktop also exits the companion.
 - **Search** sends the query to English Wikipedia, or Tavily if configured,
   then asks Gemini for an OpenUI answer. Native cards link to retrieved sources.
   If Gemini is unavailable, you still get the source excerpts.
-- **Pi**, **Preview** and **Live** use one saved provider profile. Open the
+- **API key** lets you ask about images or Windows context directly with your
+  own model, without Pi tools. Select this mode explicitly to use a paid API.
+  Gemini subscription requests never switch providers automatically.
+- **API key**, **Pi**, **Preview** and **Live** use one saved provider profile. Open the
   gear to choose OpenAI, Anthropic, Gemini API, OpenRouter or an OpenAI-compatible
   endpoint. Supply a model ID and key. Custom endpoints need HTTPS except on
   loopback. Windows DPAPI encrypts the profile for your Windows account.
@@ -57,14 +72,17 @@ minimized. Closing the desktop also exits the companion.
   trusted Freefall virtual environment. The existing HTTP bridge is optional.
 
 Enter sends, Shift + Enter inserts a line, and Esc stops a pending question
-or hides the panel. The sparkle starts over and × clears and closes. Follow-up
-questions include up to four previous text exchanges in memory. Google, your
+or hides the panel. The pencil starts over and × clears and closes. Gemini,
+API key and Pi include up to four previous text exchanges in memory. Search and Freefall
+handle each request independently. Google, your
 API provider and external tools can retain their own records.
 
 The Windows build uses the .NET Framework 4.x compiler and WPF included on
-Windows 11 x64. After building, run `./scripts/check-companion.ps1` from an
-interactive Windows session for an isolated UI and IPC smoke test. It uses
-a fixture reply and no personal credentials.
+Windows 11 x64. After building, run `./scripts/check-companion.ps1` and
+`./scripts/check-standalone.ps1` from an interactive Windows session to test
+capture, settings, the embedded panel and the standalone chat. These checks use
+synthetic data and a loopback provider. `node scripts/check-standalone.mjs`
+also checks that Pi respects a declined Freefall request in an isolated folder.
 
 ### Freefall in Helios Pi
 

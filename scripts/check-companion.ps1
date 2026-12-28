@@ -5,6 +5,32 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 [IO.Directory]::CreateDirectory($root) | Out-Null
 $info = New-Object Diagnostics.ProcessStartInfo
 $info.FileName = (Resolve-Path -LiteralPath $Exe).Path
+# Exercise the exact packaged capture and encoding code against a synthetic
+# window. No desktop content or provider calls are needed for this check.
+Add-Type -AssemblyName System.Drawing,System.Windows.Forms,PresentationCore
+$fixture = [Windows.Forms.Form]::new()
+$fixture.FormBorderStyle = 'None'
+$fixture.Size = [Drawing.Size]::new(240,160)
+$fixture.BackColor = [Drawing.Color]::Orange
+$fixture.ShowInTaskbar = $false
+$fixture.StartPosition = 'Manual'
+$fixture.Location = [Drawing.Point]::new(0,0)
+try {
+  $fixture.Show()
+  $fixture.Refresh()
+  [Windows.Forms.Application]::DoEvents()
+  Start-Sleep -Milliseconds 100
+  $capture = [Reflection.Assembly]::LoadFile($info.FileName).GetType('Capture')
+  $frame = $capture.GetMethod('Read').Invoke($null, @('Window', $fixture.Handle))
+  $encoded = $capture.GetMethod('Encode').Invoke($null, @($frame))
+  $stream = [IO.MemoryStream]::new([Convert]::FromBase64String($encoded))
+  $bitmap = [Drawing.Bitmap]::new($stream)
+  try {
+    $pixel = $bitmap.GetPixel(120,80)
+    if ($pixel.ToArgb() -ne $fixture.BackColor.ToArgb()) {throw "Window capture mismatch, received $pixel"}
+  } finally { $bitmap.Dispose(); $stream.Dispose() }
+  Write-Output 'Native window capture and PNG encoding passed.'
+} finally { $fixture.Dispose() }
 $info.Arguments = '"' + $root + '"'
 $info.UseShellExecute = $false
 $info.RedirectStandardInput = $true
@@ -27,7 +53,9 @@ function Read-Request {
   return ($read.Result | ConvertFrom-Json)
 }
 try {
-  $proc.StandardInput.WriteLine('{"show":true}')
+  $proc.StandardInput.WriteLine('{"show":true,"id":5}')
+  $ack = Read-Request
+  if (!$ack.shown -or $ack.id -ne 5) {throw 'Panel did not confirm opening'}
   $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
   for ($i=0; $i -lt 50; $i++) {
     Start-Sleep -Milliseconds 120
@@ -41,19 +69,23 @@ try {
   Start-Sleep -Milliseconds 250
   $null = [CompanionKeys]::PostMessage($handle,0x312,[IntPtr]1,[IntPtr]0)
   Start-Sleep -Milliseconds 350
-  if ($Screenshot) {
+  function Save-LauncherFrame([string]$Suffix) {
+    if (!$Screenshot) {return}
     Add-Type -AssemblyName System.Drawing
-    Add-Type 'using System; using System.Runtime.InteropServices; public class WindowCapture { [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr target,uint flags); }'
+    if (!('WindowCapture' -as [type])) {
+      Add-Type 'using System; using System.Runtime.InteropServices; public class WindowCapture { [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr target,uint flags); }'
+    }
     $rect = $window.Current.BoundingRectangle
     $bmp = [Drawing.Bitmap]::new([int]$rect.Width,[int]$rect.Height)
     $graphics = [Drawing.Graphics]::FromImage($bmp)
     $dc = $graphics.GetHdc()
     try { [WindowCapture]::PrintWindow([IntPtr]$window.Current.NativeWindowHandle,$dc,2) | Out-Null }
     finally { $graphics.ReleaseHdc($dc) }
-    $bmp.Save($Screenshot,[Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Save([IO.Path]::ChangeExtension($Screenshot,$Suffix),[Drawing.Imaging.ImageFormat]::Png)
     $graphics.Dispose()
     $bmp.Dispose()
   }
+  Save-LauncherFrame 'png'
   $inputBox = (Find-Control Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
   $inputBox.SetValue('Hello ' + [char]0x00e5)
   Invoke-Control Send
@@ -62,8 +94,23 @@ try {
   $proc.StandardInput.WriteLine((@{id=$message.id;text='Native test response'}|ConvertTo-Json -Compress))
   Start-Sleep -Milliseconds 300
   if ($inputBox.Current.Value -or (Find-Control Answers).Current.IsOffscreen) {throw 'Answer did not render'}
+  if ((Find-Control Answers).Current.Name -ne 'Native test response') {throw 'Missing accessible answer'}
+  Save-LauncherFrame 'answer.png'
   Invoke-Control Configure
+  Save-LauncherFrame 'settings.png'
+  $vendor = Find-Control Vendor
+  $dropdown = $vendor.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+  $dropdown.Expand()
+  Start-Sleep -Milliseconds 250
+  $provider = $vendor.FindFirst([Windows.Automation.TreeScope]::Descendants,
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'anthropic'))
+  if (!$provider) {throw 'Missing provider choice'}
+  $provider.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+  $dropdown.Collapse()
+  if ((Find-Control Endpoint).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'https://api.anthropic.com/v1') {throw 'Wrong endpoint'}
   if ((Find-Control Secret).Current.IsPassword -ne $true) {throw 'Expected masked key'}
+  Invoke-Control Save
+  if ((Find-Control Notice).Current.Name -notlike 'Enter a valid model*') {throw 'Missing validation status'}
   (Find-Control Model).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('fixture-model')
   (Find-Control Secret).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('fixture-secret')
   Invoke-Control Save
@@ -73,7 +120,7 @@ try {
   $inputBox.SetValue('Test the selected model')
   Invoke-Control Send
   $request = Read-Request
-  if ($request.mode -ne 'Pi' -or $request.profile.key -ne 'fixture-secret' -or $request.profile.model -ne 'fixture-model') {throw 'Wrong provider'}
+  if ($request.mode -ne 'Pi' -or $request.profile.key -ne 'fixture-secret' -or $request.profile.model -ne 'fixture-model' -or $request.profile.vendor -ne 'anthropic') {throw 'Wrong provider'}
   Invoke-Control Send
   if ((Read-Request).mode -ne 'Cancel') {throw 'Expected cancellation'}
   Invoke-Control Configure

@@ -2,10 +2,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Readable, Writable } from 'node:stream';
 import type { Answer, Message } from '../../shared/chat.ts';
 import { desktopActions, type ActionDialog } from './actions.ts';
 import { pi } from './pi.ts';
 import { quickQuestion } from './gemini.ts';
+import { askProvider } from './ask.ts';
 import { searchAnswer } from './results.ts';
 import { profile, runFreefall, windowsEnv, windowsSnapshot, type Profile } from './windows.ts';
 
@@ -26,9 +28,11 @@ export async function answerQuestion(
   signal: AbortSignal,
 ) {
   if (r.mode === 'Search') return searchAnswer(r.text, signal);
-  if (r.mode === 'Gemini') {
+  if (r.mode === 'Gemini' || r.mode === 'API key') {
     const context = r.context === 'Windows MCP' ? await windowsSnapshot(signal) : undefined;
     signal.throwIfAborted();
+    if (r.mode === 'API key')
+      return { text: await askProvider(r.profile, history, r.text, r.image, context, signal) };
     return {
       text: await quickQuestion(
         JSON.stringify({ history, desktopText: context, question: r.text }),
@@ -74,33 +78,125 @@ export function startCompanion(directory: string, dialog: ActionDialog, packaged
     env: windowsEnv(),
     stdio: ['pipe', 'pipe', 'ignore'],
   });
+  return connectCompanion(child, directory, dialog);
+}
+
+export function connectCompanion(
+  child: import('node:child_process').ChildProcessByStdio<Writable, Readable, null>,
+  directory: string,
+  dialog: ActionDialog,
+) {
+  const session = connectPanel(child.stdout, child.stdin, directory, dialog, () => child.kill());
+  child.once('error', session.stop);
+  child.once('exit', session.stop);
+  return session;
+}
+
+// The desktop owns the pipes when embedded. When opened directly the Windows
+// panel owns them and displays Pi's approval prompts itself.
+export function connectPanel(
+  input: Readable,
+  output: Writable,
+  directory: string,
+  dialog?: ActionDialog,
+  kill?: () => void,
+) {
   let pending: AbortController | undefined;
   let history: Message[] = [],
     previous = '';
   let closed = false;
+  let sequence = 0;
+  const opening = new Map<number, (visible: boolean) => void>();
   const cancel = () => {
     pending?.abort();
     pending = undefined;
   };
   const stop = () => {
+    if (closed) return;
     closed = true;
+    for (const finish of opening.values()) finish(false);
     cancel();
-    child.stdin.end();
+    output.end();
   };
-  child.once('error', stop);
-  child.once('exit', stop);
-  child.stdin.on('error', () => {
-    closed = true;
-    cancel();
-  });
-  const send = (msg: object) => !closed && child.stdin.write(JSON.stringify(msg) + '\n');
-  createInterface({ input: child.stdout }).on('line', async (line) => {
-    let r: Request;
+  input.once('end', stop);
+  input.once('error', stop);
+  output.on('error', stop);
+  const send = (msg: object) => {
+    if (!closed) output.write(JSON.stringify(msg) + '\n');
+  };
+  const confirmations = new Map<number, (response: string) => void>();
+  const requestApproval = (kind: string, message: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const approval = ++sequence;
+    return new Promise<string>((resolve) => {
+      function finish(value: string) {
+        confirmations.delete(approval);
+        signal.removeEventListener('abort', decline);
+        resolve(value);
+      }
+      function decline() {
+        finish('');
+      }
+      confirmations.set(approval, finish);
+      signal.addEventListener('abort', decline, { once: true });
+      send({ approval, kind, message });
+    });
+  };
+  function localDialogs(signal: AbortSignal): ActionDialog {
+    return {
+      async showOpenDialog() {
+        const selected = await requestApproval(
+          'folder',
+          'Choose a folder for this turn. Pi can read its text files.',
+          signal,
+        );
+        return { canceled: !selected, filePaths: selected ? [selected] : [] };
+      },
+      async showMessageBox(options) {
+        const allow =
+          'message' in options &&
+          (await requestApproval(
+            'confirm',
+            options.message + '\n\n' + (options.detail ?? ''),
+            signal,
+          )) === 'allow';
+        return { response: allow ? 1 : 0, checkboxChecked: false };
+      },
+    };
+  }
+  function show() {
+    if (closed) return Promise.resolve(false);
+    const id = ++sequence;
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => {
+        stop();
+        kill?.();
+      }, 4500);
+      opening.set(id, (visible) => {
+        clearTimeout(timeout);
+        opening.delete(id);
+        resolve(visible);
+      });
+      send({ show: true, id });
+    });
+  }
+  createInterface({ input }).on('line', async (line) => {
+    let r: Request & { shown?: boolean; approval?: number; decision?: string };
     try {
       r = JSON.parse(line);
     } catch {
       return;
     }
+    if (closed) return;
+    if (typeof r?.approval === 'number' && typeof r.decision === 'string') {
+      confirmations.get(r.approval)?.(r.decision);
+      return;
+    }
+    if (typeof r?.shown === 'boolean') {
+      opening.get(r.id)?.(r.shown);
+      return;
+    }
+    if (!r || typeof r.mode !== 'string') return;
     cancel();
     if (r.mode === 'Reset') {
       history = [];
@@ -110,14 +206,18 @@ export function startCompanion(directory: string, dialog: ActionDialog, packaged
     if (r.mode !== previous) history = [];
     previous = r.mode;
     const job = (pending = new AbortController());
-    const timeout = setTimeout(
-      () => job.abort(),
-      r.mode === 'Gemini' || r.mode === 'Search' ? 150000 : 600000,
-    );
+    const short = ['Gemini', 'API key', 'Search'].includes(r.mode);
+    const timeout = setTimeout(() => job.abort(), short ? 150000 : 600000);
     try {
-      const result = await answerQuestion(r, history, directory, dialog, job.signal);
+      const result = await answerQuestion(
+        r,
+        history,
+        directory,
+        dialog ?? localDialogs(job.signal),
+        job.signal,
+      );
       job.signal.throwIfAborted();
-      if (r.mode === 'Gemini' || r.mode === 'Pi') {
+      if (['Gemini', 'Pi', 'API key'].includes(r.mode)) {
         history.push(
           { role: 'user', content: r.text },
           { role: 'assistant', content: result.text },
@@ -133,7 +233,7 @@ export function startCompanion(directory: string, dialog: ActionDialog, packaged
           error: job.signal.aborted
             ? 'Timed out. Try again.'
             : e instanceof Error &&
-                /^(Gemini unavailable|Freefall |Install Freefall|PiHarness |Windows MCP |Quick Question |Shorten the search|Search unavailable|Provide one short)/.test(
+                /^(Gemini unavailable|Provider request failed|Freefall |Install Freefall|PiHarness |Windows MCP |Quick Question |Shorten the search|Search unavailable|Provide one short)/.test(
                   e.message,
                 )
               ? e.message
@@ -145,5 +245,5 @@ export function startCompanion(directory: string, dialog: ActionDialog, packaged
       if (pending === job) pending = undefined;
     }
   });
-  return { show: () => send({ show: true }), stop };
+  return { show, stop };
 }

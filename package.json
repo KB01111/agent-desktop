@@ -7,6 +7,7 @@
   "main": "main.js",
   "scripts": {
     "build:harness": "tsc -p node_modules/helios-piharness/tsconfig.build.json --noCheck",
+    "build:companion": "npm run build:harness && node scripts/build-companion.mjs && node scripts/bundle-pi.mjs",
     "pretest": "npm run build:harness",
     "pretypecheck": "npm run build:harness",
     "predev": "npm run build:harness && node scripts/build-companion.mjs",
