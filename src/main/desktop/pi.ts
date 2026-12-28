@@ -156,7 +156,8 @@ export async function pi(
       HOME: data,
       USERPROFILE: data,
       HELIOS_HARNESS_DATA_DIR: data,
-      ...(personal ? { HELIOS_HARNESS_API_KEY: personal.key } : {}),
+      // The harness requires a nonempty credential even for keyless loopback servers.
+      ...(personal ? { HELIOS_HARNESS_API_KEY: personal.key || 'local' } : {}),
     },
   });
   let forceStop: ReturnType<typeof setTimeout> | undefined;

@@ -64,6 +64,12 @@ async function exercise(child) {
         id: 1,
         mode: 'Pi',
         text: 'Exercise permission handling',
+        freefallProfile: {
+          vendor: 'openai-compatible',
+          url: 'http://localhost:11434/v1',
+          model: 'vision:7b',
+          key: '',
+        },
         profile: {
           vendor: 'openai-compatible',
           model: 'fixture',
@@ -75,6 +81,7 @@ async function exercise(child) {
       assert.equal(event.id, 1);
       assert.equal(event.kind, 'desktop');
       assert.match(event.message, /Test task/);
+      assert.match(event.message, /vision:7b at http:\/\/localhost:11434\/v1/);
       assert.ok(!event.message.includes('fixture-key'));
       confirmed = true;
       send({ approval: event.approval, decision: '' });

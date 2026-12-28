@@ -57,12 +57,22 @@ minimized. Closing the desktop also exits the companion.
 - **API key** lets you ask about images or Windows context directly with your
   own model, without Pi tools. Select this mode explicitly to use a paid API.
   Gemini subscription requests never switch providers automatically.
-- **API key**, **Pi**, **Preview** and **Live** use one saved provider profile. Open the
-  gear to choose OpenAI, Anthropic, Gemini API, OpenRouter or an OpenAI-compatible
-  endpoint. Supply a model ID and key. Custom endpoints need HTTPS except on
-  loopback. Windows DPAPI encrypts the profile for your Windows account.
-  Leave the key blank to reuse it for the same provider and URL, or choose
-  **Forget key**. A provider change clears the conversation.
+- Open the gear and choose **Chat profile → New profile** to add OpenAI,
+  Anthropic, Gemini API, OpenRouter or an OpenAI-compatible endpoint. Enter the
+  model ID and key, then choose **Save provider**. For a local vision server,
+  use its OpenAI-compatible base URL (for example `http://localhost:11434/v1`).
+  Only loopback endpoints allow HTTP and a blank key. Pi sends a placeholder
+  bearer token for keyless local profiles.
+- To switch, select a saved chat profile and save. **Freefall** follows chat
+  by default. Choose a saved vision profile in the Freefall menu and save to
+  use it for **Preview**, **Live** and Pi desktop tasks independently of chat.
+  Pi receives the task result. Check the screenshot destination before approving.
+  A model must understand screenshots and Freefall actions to control the desktop.
+- Windows DPAPI encrypts profiles for your Windows account. Saving a different
+  model or endpoint adds a profile. A blank key reuses the selected profile's key
+  only for the same provider and URL. Saving clears conversation history.
+  **Forget profile** removes the selected entry immediately. Removing a pinned
+  Freefall profile returns Freefall to the chat selection.
 - **Pi** runs the native harness with your selected API key and a tool-capable
   model. It can ask to use Freefall. After you allow a desktop task or Windows
   snapshot, the panel hides and returns focus to the previous app. It comes
@@ -98,10 +108,17 @@ in an isolated Python 3.12 environment. After `npm ci`, run the following in Pow
 $venv = "$env:LOCALAPPDATA\AgentDesktop\Freefall-0.3.1"
 uv venv --python 3.12 $venv
 uv pip install --python "$venv\Scripts\python.exe" "https://github.com/walidboulanouar/freefall/archive/9c899c04a16f013cac4e5ec325580dcf4c4253e4.zip"
+node scripts/check-freefall-providers.mjs
 npm run build:harness
 .\scripts\start-freefall.ps1 -CheckOnly
 .\scripts\start-freefall.ps1
 ```
+
+The main app's MCP server uses separate settings from Quick Question. Pass
+`-Provider 'openai-compatible:vision:7b'` to select the local MCP session's model.
+Set `FREEFALL_OPENAI_COMPATIBLE_BASE_URL` to your server's API base URL first.
+For a hosted model, use a Freefall vendor and model ID and configure its key in
+Freefall. A connected Freefall app uses its own provider settings.
 
 The launcher creates a temporary token, starts Freefall on loopback and stops the server on exit.
 The check reads the task list without printing it. Select Helios Pi and enable Agent mode.

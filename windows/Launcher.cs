@@ -54,7 +54,17 @@ class Launcher : System.Windows.Forms.IWin32Window
     IntPtr System.Windows.Forms.IWin32Window.Handle { get { return handle; } }
     bool prompting;
     IntPtr target;
-    Profile account;
+    public class Profiles
+    {
+        public List<Profile> saved = new List<Profile>();
+        public int active = -1, vision = -1;
+        public Profile At(int i) { return i < 0 ? null : saved[i]; }
+    }
+    Profiles profiles = new Profiles();
+    int editing, vision;
+    Profile account { get { return profiles.At(profiles.active); } }
+    bool Direct { get { return mode == "Live" || mode == "Preview"; } }
+    Profile Destination { get { return Direct && profiles.vision >= 0 ? profiles.At(profiles.vision) : account; } }
     int request;
     string mode = "Gemini", context;
     BitmapSource image;
@@ -201,7 +211,14 @@ class Launcher : System.Windows.Forms.IWin32Window
         if (File.Exists(file)) try
             {
                 var data = ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
-                account = Json().Deserialize<Profile>(Encoding.UTF8.GetString(data));
+                string json = Encoding.UTF8.GetString(data);
+                var loaded = Json().Deserialize<Profiles>(json);
+                if (loaded.saved.Count == 0)
+                {
+                    loaded.saved.Add(Json().Deserialize<Profile>(json));
+                    loaded.active = 0;
+                }
+                profiles = loaded;
             }
             catch { Notice("Could not unlock your provider. Save it again in settings."); }
         handle = new WindowInteropHelper(panel).EnsureHandle();
@@ -229,11 +246,9 @@ class Launcher : System.Windows.Forms.IWin32Window
         Click("Configure", () => Settings(true));
         Click("Back", () => Settings(false));
         Click("Save", Save);
-        Click("Forget", () =>
-        {
-            try { File.Delete(file); account = null; Reset(); Notice("Provider removed."); }
-            catch { Notice("Could not remove the saved provider."); }
-        });
+        Click("Saved", () => ProfileMenu(false));
+        Click("Vision", () => ProfileMenu(true));
+        Click("Forget", Forget);
         Click("Send", () => { if (busy) Cancel(); else if (question.Text.Trim().Length == 0) Attach("Area"); else Ask(); });
         Click("Share", () => Menu("Share", new[] { "Window", "Screen", "Area" }, Attach));
         Click("Add", () => Menu("Add", new[] { "Image file", "Windows MCP" }, Attach));
@@ -288,14 +303,76 @@ class Launcher : System.Windows.Forms.IWin32Window
         Detach();
         panel.Hide();
     }
+    string Caption(int index)
+    {
+        var p = profiles.At(index);
+        return p.vendor + " · " + p.model + " · " + p.url;
+    }
+    void ShowSelection(string button, string label)
+    {
+        Btn(button).Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 500 };
+        AutomationProperties.SetName(Btn(button), label);
+    }
+    void SelectVision(int index)
+    {
+        vision = index;
+        ShowSelection("Vision", "Freefall ▾   " + (index < 0 ? "Use chat profile" : Caption(index)));
+    }
+    void Edit(int index)
+    {
+        editing = index;
+        var p = profiles.At(index);
+        ShowSelection("Saved", "Chat profile ▾   " + (p == null ? "New profile" : Caption(index)));
+        Btn("Forget").IsEnabled = p != null;
+        vendor.SelectedItem = p == null ? "openai" : p.vendor;
+        endpoint.Text = p == null ? Providers["openai"] : p.url;
+        model.Text = p == null ? "" : p.model;
+        secret.Clear();
+    }
+    void ProfileMenu(bool desktop)
+    {
+        var names = new List<string> { desktop ? "Use chat profile" : "New profile" };
+        for (int i = 0; i < profiles.saved.Count; i++) names.Add(Caption(i));
+        Menu(desktop ? "Vision" : "Saved", names.ToArray(), name =>
+        {
+            int index = names.IndexOf(name) - 1;
+            if (desktop) SelectVision(index); else Edit(index);
+        });
+    }
+    void Persist(Profiles next)
+    {
+        if (next.saved.Count == 0) File.Delete(file);
+        else
+        {
+            var bytes = Encoding.UTF8.GetBytes(Json().Serialize(next));
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            string temp = file + ".tmp";
+            File.WriteAllBytes(temp, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
+            if (File.Exists(file)) File.Replace(temp, file, null); else File.Move(temp, file);
+        }
+        profiles = next;
+    }
+    void Forget()
+    {
+        if (editing < 0) return;
+        try
+        {
+            var next = new Profiles { saved = new List<Profile>(profiles.saved) };
+            next.saved.RemoveAt(editing);
+            next.active = profiles.active == editing ? -1 : profiles.active > editing ? profiles.active - 1 : profiles.active;
+            next.vision = profiles.vision == editing ? -1 : profiles.vision > editing ? profiles.vision - 1 : profiles.vision;
+            Persist(next);
+            Reset(); Settings(true); Notice("Profile removed. Check your chat and Freefall selections.");
+        }
+        catch { Notice("Could not remove the saved provider."); }
+    }
     void Settings(bool open)
     {
         secret.Clear();
         if (open)
         {
-            vendor.SelectedItem = account == null ? "openai" : account.vendor;
-            endpoint.Text = account == null ? Providers["openai"] : account.url;
-            model.Text = account == null ? "" : account.model;
+            Edit(profiles.active);
+            SelectVision(profiles.vision);
         }
         Visible("Settings", open); Visible("Composer", !open);
         Visible("Answers", !open && Get<StackPanel>("Messages").Children.Count > 0);
@@ -306,23 +383,29 @@ class Launcher : System.Windows.Forms.IWin32Window
     {
         string url = endpoint.Text.Trim().TrimEnd('/');
         string key = secret.Password.Trim();
-        if (key == "" && account != null && account.url == url && account.vendor == (string)vendor.SelectedItem) key = account.key;
+        var original = profiles.At(editing);
+        if (key == "" && original != null && original.url == url && original.vendor == (string)vendor.SelectedItem) key = original.key;
         Uri uri;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out uri) ||
-           !(uri.Scheme == "https" || (uri.Scheme == "http" && (uri.Host == "localhost" || uri.Host == "127.0.0.1" || uri.Host == "[::1]"))) ||
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) { Notice("Enter a valid endpoint."); return; }
+        bool local = uri.Host == "localhost" || uri.Host == "127.0.0.1" || uri.Host == "[::1]";
+        if (
+           !(uri.Scheme == "https" || (uri.Scheme == "http" && local)) ||
            uri.UserInfo != "" || uri.Query != "" || uri.Fragment != "" ||
            !System.Text.RegularExpressions.Regex.IsMatch(model.Text.Trim(), @"^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,180}$") ||
-           !System.Text.RegularExpressions.Regex.IsMatch(key, @"^[!-~]{1,4096}$"))
+           !(local && key == "") && !System.Text.RegularExpressions.Regex.IsMatch(key, @"^[!-~]{1,4096}$"))
         {
             Notice("Enter a valid model, key and HTTPS endpoint. HTTP is allowed on localhost."); return;
         }
         try
         {
             var next = new Profile { vendor = (string)vendor.SelectedItem, model = model.Text.Trim(), url = url, key = key };
-            var bytes = Encoding.UTF8.GetBytes(Json().Serialize(next));
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            File.WriteAllBytes(file, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
-            account = next;
+            var updated = new Profiles { saved = new List<Profile>(profiles.saved), vision = vision };
+            int index = updated.saved.FindIndex(p => p.vendor == next.vendor && p.model == next.model && p.url == next.url);
+            if (index >= 0 && index != editing) { Notice("Select that saved profile to update it."); return; }
+            if (index < 0) { index = updated.saved.Count; updated.saved.Add(next); }
+            else updated.saved[index] = next;
+            updated.active = index;
+            Persist(updated);
             Settings(false);
             if (mode == "Gemini" || mode == "Search") Choose("Pi"); else Choose(mode);
         }
@@ -370,8 +453,8 @@ class Launcher : System.Windows.Forms.IWin32Window
         if (value == "Search") Notice("Sends the query to Wikipedia or configured Tavily, then to Gemini.");
         if (value != "Gemini" && value != "Search")
         {
-            if (account == null) Settings(true);
-            else Notice(account.model + "   ·   " + new Uri(account.url).Host + "   ·   API charges may apply");
+            if (Destination == null) Settings(true);
+            else Notice(Destination.model + "   ·   " + new Uri(Destination.url).Host + "   ·   API charges may apply");
         }
         Refresh();
     }
@@ -465,11 +548,11 @@ class Launcher : System.Windows.Forms.IWin32Window
         string text = question.Text.Trim();
         if (text == "" || busy) return;
         bool personal = mode != "Search" && mode != "Gemini";
-        if (personal && account == null) { Settings(true); return; }
-        if (mode == "Preview" || mode == "Live")
+        if (personal && Destination == null) { Settings(true); return; }
+        if (Direct)
         {
             string warning = mode == "Live" ? "Allow mouse and keyboard control? Press Esc twice to stop." : "Preview only. No mouse or keyboard input.";
-            if (MessageBox.Show(panel, warning + "\n\nScreenshots will go to " + account.url + " (" + account.model + "). API charges may apply.\n\n" + text,
+            if (MessageBox.Show(panel, warning + "\n\nScreenshots will go to " + Destination.url + " (" + Destination.model + "). API charges may apply.\n\n" + text,
                 "Freefall", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
         }
         bool desktop = mode == "Live" || mode == "Preview" || context == "Windows MCP";
@@ -483,7 +566,8 @@ class Launcher : System.Windows.Forms.IWin32Window
                 text = text,
                 context = context,
                 image = image == null ? null : Capture.Encode(image),
-                profile = personal ? account : null
+                profile = personal ? Destination : null,
+                freefallProfile = mode == "Pi" ? profiles.At(profiles.vision) : null
             });
         }
         catch

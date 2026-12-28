@@ -112,6 +112,38 @@ test('provider validation binds presets and restricts custom endpoint credential
   assert.throws(() => profile({ ...sample, key: 'a\nb' }));
 });
 
+test('keyless compatible profiles are limited to loopback and preserve response text', async (t) => {
+  const local = { ...sample, url: 'http://localhost:11434/v1', model: 'vision:7b', key: '' };
+  assert.throws(() => profile({ ...sample, key: '' }));
+  assert.throws(() => profile({ ...local, vendor: 'openai' }));
+  const launch = freefallLaunch(local, 'inspect', false);
+  assert.ok(launch.args.includes('openai-compatible:vision:7b'));
+  assert.equal(launch.env.OPENAI_COMPATIBLE_API_KEY, undefined);
+  assert.equal(launch.env.FREEFALL_OPENAI_COMPATIBLE_BASE_URL, local.url);
+  t.mock.method(globalThis, 'fetch', async (url: string, opts: RequestInit) => {
+    assert.equal(url, local.url + '/chat/completions');
+    assert.equal(new Headers(opts.headers).has('authorization'), false);
+    return Response.json({ choices: [{ message: { content: 'local answer' } }] });
+  });
+  const answer = await answerQuestion(
+    { id: 1, mode: 'API key', text: 'Hello', profile: local },
+    [], os.tmpdir(), dialog, new AbortController().signal,
+  );
+  assert.equal(answer.text, 'local answer');
+});
+
+test('Freefall switches provider credentials and model without carrying over the previous key', () => {
+  for (const vendor of ['openai', 'anthropic', 'gemini', 'openrouter', 'openai-compatible']) {
+    const p = { ...sample, vendor, key: 'secret-' + vendor };
+    const launch = freefallLaunch(p, 'inspect', false);
+    const prefix = vendor.toUpperCase().replaceAll('-', '_');
+    assert.ok(launch.args.includes(vendor + ':' + p.model));
+    assert.deepEqual(Object.keys(launch.env).filter(k => k.endsWith('_API_KEY')), [prefix + '_API_KEY']);
+    assert.equal(launch.env[prefix + '_API_KEY'], p.key);
+    assert.equal(launch.env['FREEFALL_' + prefix + '_BASE_URL'], profile(p).url);
+  }
+});
+
 test('Freefall receives only its selected key in the subprocess environment and requires explicit live selection', () => {
   const dry = freefallLaunch(sample, '--live', false);
   assert.ok(dry.args.includes('--dry-run'));
@@ -172,6 +204,8 @@ test('OpenUI references only real search results, with safe fallback for malform
 });
 
 test('personal Pi runs through the actual sidecar, authenticates to the selected endpoint and honors a declined Freefall task', async (t) => {
+  const vision = { ...sample, vendor: 'anthropic', key: 'separate-key', model: 'vision-model' };
+  let approval = '';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-profile-'));
   let count = 0;
   const server = createServer(async (req, res) => {
@@ -180,6 +214,7 @@ test('personal Pi runs through the actual sidecar, authenticates to the selected
     assert.equal(req.headers.authorization, 'Bearer ' + sample.key);
     assert.equal(req.url, '/v1/chat/completions');
     assert.ok(!raw.includes(sample.key));
+    assert.ok(!raw.includes(vision.key));
     const body = JSON.parse(raw);
     assert.equal(body.model, 'fixture');
     assert.ok(body.tools.some((x: any) => x.function.name === 'control_desktop'));
@@ -228,13 +263,22 @@ test('personal Pi runs through the actual sidecar, authenticates to the selected
       id: 1,
       mode: 'Pi',
       profile: { ...sample, url: 'http://127.0.0.1:' + address.port + '/v1' },
+      freefallProfile: vision,
       text: 'Open calculator',
     },
     [],
     dir,
-    dialog,
+    {
+      ...dialog,
+      async confirmDesktop(_message, detail) {
+        approval = detail;
+        return false;
+      },
+    },
     AbortSignal.timeout(30000),
   );
+  assert.match(approval, /vision-model at https:\/\/api\.anthropic\.com\/v1/);
+  assert.ok(!approval.includes(vision.key));
   assert.equal(count, 2);
   assert.equal(result.text, 'Declined');
 });

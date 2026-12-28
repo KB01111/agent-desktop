@@ -19,14 +19,15 @@ export function profile(p: Profile): Profile {
     fixed === undefined ||
     typeof p.key !== 'string' ||
     typeof p.model !== 'string' ||
-    !/^[a-z0-9][a-z0-9_.:/-]{0,180}$/i.test(p.model) ||
-    !/^[!-~]{1,4096}$/.test(p.key)
+    !/^[a-z0-9][a-z0-9_.:/-]{0,180}$/i.test(p.model)
   )
     throw Error('Invalid provider');
   const url = new URL(fixed || p.url);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!/^[!-~]{1,4096}$/.test(p.key) && !(loopback && !fixed && p.key === ''))
+    throw Error('Invalid provider');
   if (
-    (url.protocol !== 'https:' &&
-      !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) ||
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) ||
     url.username ||
     url.password ||
     url.search ||
@@ -179,7 +180,7 @@ export function freefallLaunch(p: Profile, task: string, live: boolean) {
     ],
     env: {
       ...windowsEnv(),
-      [name + '_API_KEY']: key,
+      ...(key ? { [name + '_API_KEY']: key } : {}),
       ['FREEFALL_' + name + '_BASE_URL']: url,
       // Resolve under the disposable working directory, never the shared
       // ~/.freefall task database or app notes from a different provider.
@@ -227,10 +228,8 @@ export async function runFreefall(p: Profile, task: string, live: boolean, signa
             return reject(
               Error('Freefall stopped or failed. Check the key, vision model and screen access.'),
             );
-          const result = log
-            .match(/result: .*/g)
-            ?.at(-1)
-            ?.replaceAll(p.key, '[redacted]');
+          const line = log.match(/result: .*/g)?.at(-1);
+          const result = p.key ? line?.replaceAll(p.key, '[redacted]') : line;
           resolve(
             (live ? 'Live session ended. ' : 'Dry run only. No input sent. ') +
               (result || 'Check the screen to verify the result.'),
