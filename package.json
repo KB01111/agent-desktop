@@ -58,7 +58,7 @@
   "dependencies": {
     "@lancedb/lancedb": "^0.42.1",
     "@lynx-js/cef-webview": "0.0.32",
-    "helios-piharness": "https://codeload.github.com/KB01111/helios-piharness/tar.gz/ce98475a4ea8178ff2721079875ccc784e6c4023",
+    "helios-piharness": "https://codeload.github.com/KB01111/helios-piharness/tar.gz/7158e5e3ce552ee1bd6747e18599c2b5b138bcf7",
     "imapflow": "^2.15.2",
     "mailparser": "^3.15.14",
     "nodemailer": "^11.4.0"
