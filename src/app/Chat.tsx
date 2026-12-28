@@ -1123,7 +1123,7 @@ export function Chat() {
         notify('Choose a text file for this agent.');
         return;
       }
-      if (result.file && active.draft === draft) {
+      if (result.file && active.draft === draft && !active.archived) {
         draft.file = result.file;
         remember(active);
       }
@@ -1178,9 +1178,10 @@ export function Chat() {
     } finally {
       answer.running = false;
       jobs.current.delete(answer);
-      if (previous && answer.error && !answer.created?.length) {
+      if (previous && answer.error) {
         const reason = answer.error;
         Object.assign(answer, previous, {
+          created: answer.created?.length ? answer.created : previous.created,
           error: undefined,
           retryNotice: 'Previous reply kept. ' + reason,
         });

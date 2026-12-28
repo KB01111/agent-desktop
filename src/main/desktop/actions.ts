@@ -180,7 +180,34 @@ export function desktopActions(dialog: ActionDialog, answer: Answer, signal: Abo
       if (!(await confirm('Create ' + target + '?', text)))
         return { error: 'Creation declined. Do not retry.' };
       verify();
-      fs.writeFileSync(target, text, { flag: 'wx' });
+      let fd: number;
+      try {
+        fd = fs.openSync(target, 'wx');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+          return { error: 'File already exists.' };
+        throw error;
+      }
+      let opened: fs.BigIntStats | undefined;
+      try {
+        try {
+          opened = fs.fstatSync(fd, { bigint: true });
+          fs.writeFileSync(fd, text);
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch {
+        try {
+          const current = fs.lstatSync(target, { bigint: true });
+          if (opened && current.dev === opened.dev && current.ino === opened.ino)
+            fs.unlinkSync(target);
+          else return { error: 'Creation failed. Check for incomplete output at ' + target };
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+            return { error: 'Creation failed. Check for incomplete output at ' + target };
+        }
+        return { error: 'File creation failed.' };
+      }
       answer.created = [...(answer.created ?? []), target];
       return { created: file };
     }

@@ -84,3 +84,15 @@ test('agent search limits excerpts to relevant notes and never returns reusable 
   assert.throws(() => searchNotes([note], ' '));
   assert.throws(() => searchNotes([note], 'x'.repeat(161)));
 });
+
+test('agent search locates excerpts after characters that expand in lowercase', () => {
+  const note = {
+    id: '1',
+    kind: 'note' as const,
+    title: 'Field',
+    body: 'İ'.repeat(2000) + 'Orchard',
+  };
+  assert.deepEqual(searchNotes([note], 'orchard'), [
+    { title: 'Field', excerpt: 'İ'.repeat(350) + 'Orchard' },
+  ]);
+});

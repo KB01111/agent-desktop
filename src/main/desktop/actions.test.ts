@@ -12,6 +12,7 @@ test('folder tools constrain reads, require approval and create exclusively', as
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   let picks = 0,
     allow = false;
+  const raced = path.join(folder, 'raced.txt');
   const controller = new AbortController();
   const answer = {} as Answer;
   const run = desktopActions(
@@ -20,7 +21,11 @@ test('folder tools constrain reads, require approval and create exclusively', as
         picks++;
         return { canceled: false, filePaths: [folder] };
       },
-      showMessageBox: async () => ({ response: allow ? 1 : 0, checkboxChecked: false }),
+      showMessageBox: async (options) => {
+        if ('message' in options && options.message === 'Create ' + raced + '?')
+          fs.writeFileSync(raced, 'original');
+        return { response: allow ? 1 : 0, checkboxChecked: false };
+      },
     },
     answer,
     controller.signal,
@@ -45,11 +50,51 @@ test('folder tools constrain reads, require approval and create exclusively', as
   assert.deepEqual(await run('list_files', {}), ['hello.md']);
   assert.ok('error' in (await run('create_file', { ...args, content: 'overwrite' })));
   assert.deepEqual(await run('read_file', args), { file: 'hello.md', text: 'Hello' });
+  assert.deepEqual(await run('create_file', { ...args, filename: 'raced.txt' }), {
+    error: 'File already exists.',
+  });
+  assert.equal(fs.readFileSync(raced, 'utf8'), 'original');
+  assert.deepEqual(answer.created, [target]);
   assert.equal(picks, 1);
   fs.linkSync(target, path.join(folder, 'second.txt'));
   assert.ok('error' in (await run('read_file', args)));
   controller.abort();
   await assert.rejects(run('create_file', { filename: 'another.md', content: 'never' }));
+});
+
+test('failed creation cleans up partial output and reports its path if cleanup fails', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-files-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const target = path.join(folder, 'report.txt');
+  const answer = {} as Answer;
+  const run = desktopActions(
+    {
+      showOpenDialog: async () => ({ canceled: false, filePaths: [folder] }),
+      showMessageBox: async () => ({ response: 1, checkboxChecked: false }),
+    },
+    answer,
+    new AbortController().signal,
+  );
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (fd: number) => {
+    write(fd, 'partial');
+    throw Error('Write failed');
+  });
+  const args = { filename: 'report.txt', content: 'full report' };
+  assert.deepEqual(await run('create_file', args), { error: 'File creation failed.' });
+  assert.equal(fs.existsSync(target), false);
+  const unlink = t.mock.method(fs, 'unlinkSync', () => {
+    throw Error('Cleanup failed');
+  });
+  try {
+    assert.deepEqual(await run('create_file', args), {
+      error: 'Creation failed. Check for incomplete output at ' + target,
+    });
+    assert.equal(fs.readFileSync(target, 'utf8'), 'partial');
+    assert.equal(answer.created, undefined);
+  } finally {
+    unlink.mock.restore();
+  }
 });
 
 test('web queries need approval and only return HTTP sources', async (t) => {

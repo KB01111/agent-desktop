@@ -62,8 +62,20 @@ export function searchNotes(entries: Entry[], query: unknown) {
   const matches = [];
   for (const entry of entries) {
     if (entry.kind !== 'note') continue;
-    const index = entry.body.toLowerCase().indexOf(key);
+    const lower = entry.body.toLowerCase();
+    let index = lower.indexOf(key);
     if (index < 0 && !entry.title.toLowerCase().includes(key)) continue;
+    if (index > 0 && lower.length !== entry.body.length) {
+      // Search the whole lowercased body, then map its offset past any expansions.
+      let original = 0;
+      for (const char of entry.body) {
+        const width = char.toLowerCase().length;
+        if (index < width) break;
+        index -= width;
+        original += char.length;
+      }
+      index = original;
+    }
     const start = Math.max(0, index - 350);
     matches.push({ title: entry.title, excerpt: entry.body.slice(start, start + 1200) });
     if (matches.length === 4) break;
