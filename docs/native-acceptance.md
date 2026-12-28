@@ -16,7 +16,7 @@ Record each gate as PASS, FAIL, or BLOCKED, with commit SHA, OS/architecture, co
 
 ## Windows package blocker (Lynxtron 0.0.35)
 
-The Windows package gate is **FAIL / blocked by the upstream Windows runtime**.
+Development packaging uses the matched 0.0.32 stack. It predates fuse support. The public preview gate remains blocked. The following evidence applies to 0.0.35.
 The [Windows job for d51d093](https://github.com/KB01111/agent-desktop/actions/runs/51798149500/job/160154772607)
 passed all 15 policy/unit tests and type checking, built the Lynx/desktop
 bundles, then failed while applying the packaged security fuses:

@@ -13,6 +13,9 @@ files:
   - '**/*.jsn'
   - '**/*.png'
   - '**/*.exe'
+extraResources:
+  - from: dist/pi/sidecar.mjs
+    to: pi/sidecar.mjs
 asar: true
 asarUnpack:
   - statics/

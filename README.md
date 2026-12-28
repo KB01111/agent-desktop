@@ -4,21 +4,45 @@ A Windows-first chat workspace for Helios PiHarness, hosted coding agents, ChatG
 
 ## Run locally
 
-Requirements: Windows 11 x64, Node.js 24 and npm. The Lynxtron and CEF WebView runtime packages are pinned together at `0.0.35`.
+Requirements: Windows 11 x64, Node.js 24 and npm. The Lynxtron and CEF WebView runtime packages are pinned together at `0.0.32`.
 
 ```powershell
 npm ci
 npm run dev
 ```
 
-**Current Windows package blocker:** the official 0.0.35 Windows runtime
-reproduces a missing security-fuse wire error. Do not distribute incomplete
-installer output or bypass the fuse gate. See the [verified blocker and
-supported recovery](docs/native-acceptance.md#windows-package-blocker-lynxtron-0035).
-The native dev command and the web preview are distinct from a verified
-installed Windows package.
+**Development installers only.** The matched 0.0.32 packages predate Lynxtron's
+security fuse checks. Public preview publishing stays blocked until a compatible
+runtime passes [fuse verification](docs/native-acceptance.md#windows-package-blocker-lynxtron-0035).
+Do not distribute this installer or use it for sensitive accounts.
 
-Run the checks and build a private development package:
+### Freefall in Helios Pi
+
+Freefall is optional. On Windows, install the tested [Freefall source](https://github.com/walidboulanouar/freefall/tree/9c899c04a16f013cac4e5ec325580dcf4c4253e4)
+in an isolated Python 3.12 environment. After `npm ci`, run the following in PowerShell.
+
+```powershell
+$venv = "$env:LOCALAPPDATA\AgentDesktop\Freefall-0.3.1"
+uv venv --python 3.12 $venv
+uv pip install --python "$venv\Scripts\python.exe" "https://github.com/walidboulanouar/freefall/archive/9c899c04a16f013cac4e5ec325580dcf4c4253e4.zip"
+npm run build:harness
+.\scripts\start-freefall.ps1 -CheckOnly
+.\scripts\start-freefall.ps1
+```
+
+The launcher creates a temporary token, starts Freefall on loopback and stops the server on exit.
+The check reads the task list without printing it. Select Helios Pi and enable Agent mode.
+Try “List my Freefall tasks”. Each list, status, start or stop request requires Allow once.
+Freefall controls provider selection, costs, capture and input permissions. Configure them in
+Freefall before requesting real actions. Windows support is in preview. Without a connected
+app, Freefall can run in dry-run mode. Cancelling Pi does not stop a task already accepted
+by Freefall. Use Freefall's stop control for immediate cancellation.
+
+For an existing local HTTP server, launch the desktop with `HELIOS_FREEFALL=1`,
+the same `FREEFALL_MCP_TOKEN` and optional `FREEFALL_MCP_PORT` (default 8766).
+Keep secrets out of chat and source control. Normal chat has no tools.
+
+### Development checks
 
 ```powershell
 npm test

@@ -1,4 +1,5 @@
 ﻿import fs from 'node:fs';
+import { createFreefall, freefallTools } from 'helios-piharness/freefall';
 import path from 'node:path';
 import type { Dialog } from '@lynx-js/lynxtron';
 import type { Answer } from '../../shared/chat.ts';
@@ -85,7 +86,16 @@ function allowed(name: string) {
     !/^(con|prn|aux|nul|com\d|lpt\d) *\./i.test(name)
   );
 }
-export function desktopActions(dialog: ActionDialog, answer: Answer, signal: AbortSignal) {
+export function desktopActions(dialog: ActionDialog, answer: Answer, signal: AbortSignal, env: NodeJS.ProcessEnv = process.env) {
+  const enabled = env.HELIOS_FREEFALL === '1';
+  let freefall: ReturnType<typeof createFreefall> | undefined;
+  if (enabled) {
+    try {
+      freefall = createFreefall(env.FREEFALL_MCP_TOKEN ?? '', Number(env.FREEFALL_MCP_PORT ?? 8766));
+    } catch {
+      // Report configuration errors only when requested. Other tools remain usable.
+    }
+  }
   let folder: string | undefined;
   let declined = false;
   async function confirm(message: string, detail: string) {
@@ -102,7 +112,18 @@ export function desktopActions(dialog: ActionDialog, answer: Answer, signal: Abo
     signal.throwIfAborted();
     return result?.response === 1;
   }
-  return async (name: string, args: Record<string, string>) => {
+  const dispatch = async (name: string, args: Record<string, unknown>) => {
+    signal.throwIfAborted();
+    if (enabled && freefallTools.some((tool) => tool.name === name)) {
+      if (!freefall) return { error: 'Check FREEFALL_MCP_TOKEN and FREEFALL_MCP_PORT, then restart Agent Desktop.' };
+      return freefall(name, args, (detail) => confirm(
+        name === 'freefall_run_task' ? 'Allow Freefall to control apps for this task?' : 'Allow this Freefall request?',
+        detail,
+      ), signal);
+    }
+    return local(name, args as Record<string, string>);
+  };
+  const local = async (name: string, args: Record<string, string>) => {
     signal.throwIfAborted();
     if (!tools.some((t) => t.name === name)) throw Error('Unknown action');
     if (name === 'web_search') {
@@ -175,4 +196,5 @@ export function desktopActions(dialog: ActionDialog, answer: Answer, signal: Abo
     answer.files = [...new Set([...(answer.files ?? []), file])];
     return { file, text };
   };
+  return Object.assign(dispatch, { tools: enabled ? [...tools, ...freefallTools] : tools });
 }

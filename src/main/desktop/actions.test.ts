@@ -86,3 +86,19 @@ test('web queries need approval and only return HTTP sources', async (t) => {
 test('speech limits long read-aloud requests without starting playback', async () => {
   assert.ok('error' in (await voice('speak', 'a'.repeat(12001))));
 });
+
+test('Freefall requires opt-in and approval and never exposes the token in tools', async () => {
+  const signal = new AbortController().signal;
+  const dialog = {
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
+  };
+  const token = 'z'.repeat(32);
+  const off = desktopActions(dialog, {} as Answer, signal, { FREEFALL_MCP_TOKEN: token });
+  assert.equal(off.tools.some(t => t.name.startsWith('freefall_')), false);
+  await assert.rejects(off('freefall_stop', {}), /Unknown action/);
+  const on = desktopActions(dialog, {} as Answer, signal, { HELIOS_FREEFALL: '1', FREEFALL_MCP_TOKEN: token });
+  assert.equal(on.tools.filter(t => t.name.startsWith('freefall_')).length, 4);
+  assert.ok(!JSON.stringify(on.tools).includes(token));
+  assert.deepEqual(await on('freefall_task_status', { id: 42 }), { error: 'Freefall request declined.' });
+});
