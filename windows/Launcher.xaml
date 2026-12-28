@@ -7,6 +7,7 @@
     <SolidColorBrush x:Key="Ink" Color="#F6F4EF"/>
     <SolidColorBrush x:Key="Muted" Color="#C4C5CC"/>
     <SolidColorBrush x:Key="Amber" Color="#FFC08A"/>
+    <SolidColorBrush x:Key="LogoBlue" Color="#90BAFA"/>
     <SolidColorBrush x:Key="Surface" Color="#FF333640"/>
     <SolidColorBrush x:Key="Edge" Color="#30FFFFFF"/>
     <Style TargetType="Button">
@@ -72,8 +73,8 @@
       <Grid Name="Header" Background="Transparent" Height="33" Margin="3,0,-5,3">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Canvas Width="25" Height="22" Margin="0,0,9,0">
-            <Path Data="M2,13 A10.5,10.5 0 0 1 23,13 Z" Fill="{StaticResource Amber}"/>
-            <Path Data="M1,16 L24,16 M6,19.5 L19,19.5" Stroke="#F79864" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M2,13 A10.5,10.5 0 0 1 23,13 Z" Fill="{StaticResource LogoBlue}"/>
+            <Path Data="M1,16 L24,16 M6,19.5 L19,19.5" Stroke="{StaticResource LogoBlue}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
           </Canvas>
           <TextBlock Text="Helios" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
           <Border CornerRadius="5" BorderThickness="1" BorderBrush="{StaticResource Edge}" Margin="12,1,0,0" Padding="6,1">
