@@ -17,7 +17,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-class Launcher : System.Windows.Forms.IWin32Window
+partial class Launcher : System.Windows.Forms.IWin32Window
 {
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
@@ -42,6 +42,7 @@ class Launcher : System.Windows.Forms.IWin32Window
         public int id { get; set; }
         public string error { get; set; }
         public string text { get; set; }
+        public string delta { get; set; }
         public Card[] cards { get; set; }
     }
     readonly Window panel;
@@ -53,6 +54,7 @@ class Launcher : System.Windows.Forms.IWin32Window
     readonly IntPtr handle;
     IntPtr System.Windows.Forms.IWin32Window.Handle { get { return handle; } }
     bool prompting;
+    System.Windows.Threading.DispatcherTimer approvalClose;
     IntPtr target;
     public class Profiles
     {
@@ -69,6 +71,9 @@ class Launcher : System.Windows.Forms.IWin32Window
     string mode = "Gemini", context;
     BitmapSource image;
     bool busy, selecting, returnAfterAnswer;
+    bool pinned;
+    TextBox partialAnswer;
+    System.Windows.Forms.NotifyIcon tray;
     static System.Diagnostics.Process host;
     static volatile bool exiting;
     static StreamReader input;
@@ -128,8 +133,14 @@ class Launcher : System.Windows.Forms.IWin32Window
         // Legacy Framework adorner rendering paints over the glyphs and ignores SelectionTextBrush.
         AppContext.SetSwitch("Switch.System.Windows.Controls.Text.UseAdornerForTextboxSelectionRendering", false);
         SetProcessDPIAware();
+        EventWaitHandle reopen = null;
         if (args.Length == 0)
         {
+            bool first;
+            string scope = Environment.GetEnvironmentVariable("LOCALAPPDATA").ToUpperInvariant();
+            reopen = new EventWaitHandle(false, EventResetMode.AutoReset,
+                @"Local\HeliosQuickQuestion-" + scope.GetHashCode().ToString("X"), out first);
+            if (!first) { reopen.Set(); reopen.Dispose(); return; }
             try { StartHost(); }
             catch { MessageBox.Show("Install Node.js 24 and keep Quick Question beside standalone.cjs.", "Quick Question"); return; }
         }
@@ -141,16 +152,38 @@ class Launcher : System.Windows.Forms.IWin32Window
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var launcher = new Launcher(host == null ? args[0] :
             Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "AgentDesktop", "QuickQuestion"));
+        RegisteredWaitHandle activation = null;
+        if (reopen != null)
+        {
+            activation = ThreadPool.RegisterWaitForSingleObject(reopen,
+                (s, elapsed) => app.Dispatcher.BeginInvoke(new Action(launcher.ActivateLauncher)), null, Timeout.Infinite, false);
+            launcher.CreateTray();
+        }
         var reader = new Thread(launcher.Read) { IsBackground = true };
         reader.Start();
         app.Run();
         UnregisterHotKey(launcher.handle, 1);
         if (host != null)
         {
+            activation.Unregister(null);
+            reopen.Dispose();
+            launcher.tray.Dispose();
             output.Close();
             if (!host.WaitForExit(3500)) host.Kill();
             host.Dispose();
         }
+    }
+    void CreateTray()
+    {
+        var menu = new System.Windows.Forms.ContextMenu();
+        menu.MenuItems.Add("Open Quick Question", (s, e) => ActivateLauncher());
+        menu.MenuItems.Add("Quit", (s, e) => Dismiss());
+        tray = new System.Windows.Forms.NotifyIcon {
+            Text = "Helios · Quick Question", Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
+            ContextMenu = menu, Visible = true
+        };
+        tray.MouseClick += (s, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) ActivateLauncher(); };
+        Application.Current.Exit += (s, e) => { tray.Visible = false; tray.Icon.Dispose(); menu.Dispose(); };
     }
     void Read()
     {
@@ -184,11 +217,34 @@ class Launcher : System.Windows.Forms.IWin32Window
 
     void CloseApproval()
     {
+        if (!prompting || approvalClose != null) return;
+        // The owner can be disabled before the shell finishes creating the
+        // folder picker. Retry only until this particular modal call returns.
+        approvalClose = new System.Windows.Threading.DispatcherTimer();
+        approvalClose.Interval = TimeSpan.FromMilliseconds(100);
+        approvalClose.Tick += (s, e) => CloseOwnedPopup();
+        approvalClose.Start();
+        CloseOwnedPopup();
+    }
+    void CloseOwnedPopup()
+    {
         if (!prompting) return;
-        const uint GW_ENABLEDPOPUP = 6, GW_OWNER = 4, WM_CLOSE = 0x10;
-        var popup = GetWindow(handle, GW_ENABLEDPOPUP);
-        if (popup != IntPtr.Zero && popup != handle && GetWindow(popup, GW_OWNER) == handle)
+        const uint WM_CLOSE = 0x10;
+        var popup = FindOwnedPopup();
+        if (popup != IntPtr.Zero)
             PostMessage(popup, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+    }
+    IntPtr FindOwnedPopup()
+    {
+        const uint GW_ENABLEDPOPUP = 6, GW_OWNER = 4;
+        var popup = GetWindow(handle, GW_ENABLEDPOPUP);
+        return popup != IntPtr.Zero && popup != handle && GetWindow(popup, GW_OWNER) == handle ? popup : IntPtr.Zero;
+    }
+    void EndPrompt()
+    {
+        prompting = false;
+        if (approvalClose != null) { approvalClose.Stop(); approvalClose = null; }
+        if (exiting) HostStopped();
     }
 
     Launcher(string directory)
@@ -226,22 +282,56 @@ class Launcher : System.Windows.Forms.IWin32Window
         Get<TextBlock>("Shortcut").Text = RegisterHotKey(handle, 1, 0x4001, 0x20) ? "Alt + Space" :
             RegisterHotKey(handle, 1, 0x4003, 0x20) ? "Ctrl + Alt + Space" : "Shortcut busy";
         Get<Grid>("Header").MouseLeftButtonDown += (s, e) => { if (e.LeftButton == MouseButtonState.Pressed) panel.DragMove(); };
+        panel.SizeChanged += (s, e) => {
+            if (!panel.IsVisible || !e.HeightChanged) return;
+            var work = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+            var scale = HwndSource.FromHwnd(handle).CompositionTarget.TransformFromDevice;
+            panel.Top = Math.Max(work.Top * scale.M22, Math.Min(panel.Top, work.Bottom * scale.M22 - e.NewSize.Height));
+        };
+        panel.Deactivated += (s, e) => panel.Dispatcher.BeginInvoke(new Action(() => {
+            if (!panel.IsActive && panel.IsVisible && !pinned && !prompting && !selecting && !busy &&
+                !Get<StackPanel>("Settings").IsVisible && !exiting) Hide(false);
+        }));
         panel.PreviewKeyDown += (s, e) =>
         {
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                if (busy) Cancel(); else if (Get<StackPanel>("Settings").IsVisible) Settings(false); else Hide();
+                if (busy) Cancel(); else if (Local) ToggleLocal(); else if (Get<StackPanel>("Settings").IsVisible) Settings(false); else Hide();
+            }
+            else if (!busy && Keyboard.Modifiers == ModifierKeys.Control && !Get<StackPanel>("Settings").IsVisible)
+            {
+                if (e.Key == Key.K) { e.Handled = true; ToggleLocal(); }
+                if (e.Key == Key.N) { e.Handled = true; Reset(); }
             }
         };
         panel.Closing += (s, e) => { if (!exiting && !panel.Dispatcher.HasShutdownStarted) { e.Cancel = true; Dismiss(); } };
         question.TextChanged += (s, e) => Refresh();
         question.PreviewKeyDown += (s, e) =>
         {
-            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; if (!busy) Ask(); }
+            if (Local && (e.Key == Key.Up || e.Key == Key.Down))
+            {
+                e.Handled = true; SelectMatch(selected + (e.Key == Key.Up ? -1 : 1));
+            }
+            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; if (!busy && !e.IsRepeat) Ask(); }
+            if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && CanAttach && !busy)
+            {
+                try { if (Clipboard.ContainsImage() && !Clipboard.ContainsText()) { e.Handled = true; Attach("Clipboard image"); } }
+                catch (ExternalException) { Notice("Clipboard busy. Try pasting again."); }
+            }
         };
         Click("Dismiss", Dismiss);
-        Click("Minimize", Hide);
+        Click("Minimize", () => Hide());
+        Click("Pin", () => {
+            pinned = !pinned;
+            var pin = Btn("Pin");
+            pin.Content = pinned ? "\uE77A" : "\uE718";
+            pin.Background = pinned ? (Brush)panel.Resources["Surface"] : Brushes.Transparent;
+            pin.ToolTip = pinned ? "Hide when switching apps" : "Keep open when switching apps";
+            AutomationProperties.SetName(pin, (string)pin.ToolTip);
+            question.Focus();
+        });
+        Click("Local", ToggleLocal);
         Click("NewChat", Reset);
         Click("Configure", () => Settings(true));
         Click("Back", () => Settings(false));
@@ -249,11 +339,17 @@ class Launcher : System.Windows.Forms.IWin32Window
         Click("Saved", () => ProfileMenu(false));
         Click("Vision", () => ProfileMenu(true));
         Click("Forget", Forget);
-        Click("Send", () => { if (busy) Cancel(); else if (question.Text.Trim().Length == 0) Attach("Area"); else Ask(); });
+        Click("Send", () => { if (busy) Cancel(); else if (!Local && question.Text.Trim().Length == 0) Attach("Area"); else Ask(); });
         Click("Share", () => Menu("Share", new[] { "Window", "Screen", "Area" }, Attach));
         Click("Add", () => Menu("Add", new[] { "Image file", "Windows MCP" }, Attach));
         Click("Attachment", () => { Detach(); Notice(null); question.Focus(); });
-        Click("Mode", () => Menu("Mode", new[] { "Gemini", "API key", "Search", "Pi", "Preview", "Live" }, Choose));
+        Click("Mode", () => {
+            if (Local) ToggleLocal();
+            else Menu("Mode", new[] { "Gemini", "API key", "Search", "Pi", "Preview", "Live" }, value => {
+                if (value != mode) Choose(value);
+                else question.Focus();
+            });
+        });
         Refresh();
     }
 
@@ -265,6 +361,12 @@ class Launcher : System.Windows.Forms.IWin32Window
             if (panel.IsVisible && panel.IsActive) Hide(); else Show();
         }
         return IntPtr.Zero;
+    }
+    void ActivateLauncher()
+    {
+        if (!prompting) { Show(); return; }
+        var popup = FindOwnedPopup();
+        if (popup != IntPtr.Zero) SetForegroundWindow(popup);
     }
     void Show()
     {
@@ -278,11 +380,15 @@ class Launcher : System.Windows.Forms.IWin32Window
             var scale = HwndSource.FromHwnd(handle).CompositionTarget.TransformFromDevice;
             panel.Width = Math.Min(618, work.Width * scale.M11);
             panel.Left = (work.Left + work.Width / 2) * scale.M11 - panel.Width / 2;
-            panel.Top = work.Top * scale.M22 + Math.Max(0, Math.Min(120, work.Height * scale.M22 - 650));
-            Get<ScrollViewer>("Answers").MaxHeight = Math.Max(90, Math.Min(326, work.Height * scale.M22 - 350));
+            double offset = Math.Max(0, Math.Min(120, work.Height * scale.M22 - 650));
+            panel.Top = work.Top * scale.M22 + offset;
+            panel.MaxHeight = work.Height * scale.M22 - offset;
+            Visible("ShortcutBadge", panel.Width >= 430);
+            Visible("ShareLabel", panel.Width >= 490);
+            Visible("LocalLabel", panel.Width >= 530);
         }
         panel.Show(); panel.Activate(); SetForegroundWindow(handle);
-        question.Focus(); Keyboard.Focus(question);
+        if (!Get<StackPanel>("Settings").IsVisible) { question.Focus(); Keyboard.Focus(question); }
     }
     void Dismiss()
     {
@@ -291,17 +397,15 @@ class Launcher : System.Windows.Forms.IWin32Window
         exiting = true;
         Application.Current.Shutdown();
     }
-    void Hide()
+    void Hide(bool restore = true)
     {
-        if (host != null && Get<TextBlock>("Shortcut").Text == "Shortcut busy")
-        {
-            Notice("Both shortcuts are busy. Close with × and reopen Quick Question when needed.");
-            return;
-        }
+        bool active = panel.IsActive;
+        if (Local) ToggleLocal();
         if (Get<StackPanel>("Settings").IsVisible) Settings(false);
         if (context != null) Notice(null);
         Detach();
         panel.Hide();
+        if (restore && active && target != IntPtr.Zero && target != handle) SetForegroundWindow(target);
     }
     string Caption(int index)
     {
@@ -374,7 +478,8 @@ class Launcher : System.Windows.Forms.IWin32Window
             Edit(profiles.active);
             SelectVision(profiles.vision);
         }
-        Visible("Settings", open); Visible("Composer", !open);
+        Visible("SettingsScroll", open); Visible("Composer", !open);
+        if (open) Get<ScrollViewer>("SettingsScroll").ScrollToTop();
         Visible("Answers", !open && Get<StackPanel>("Messages").Children.Count > 0);
         Notice(null);
         if (!open) question.Focus();
@@ -447,7 +552,7 @@ class Launcher : System.Windows.Forms.IWin32Window
     void Choose(string value)
     {
         string draft = question.Text;
-        Reset(); mode = value; Btn("Mode").Content = value + "  ▾";
+        Reset(); mode = value;
         question.Text = draft;
         question.CaretIndex = draft.Length;
         if (value == "Search") Notice("Sends the query to Wikipedia or configured Tavily, then to Gemini.");
@@ -460,23 +565,29 @@ class Launcher : System.Windows.Forms.IWin32Window
     }
     void Refresh()
     {
+        if (Local) FindMatches();
         bool empty = question.Text.Trim().Length == 0;
         Visible("Hint", question.Text.Length == 0);
-        string hint = mode == "Search" ? "Search the web" : mode == "Live" || mode == "Preview" ? "Describe a computer task" :
+        string hint = Local ? "Find apps and files" : mode == "Search" ? "Search the web" : mode == "Live" || mode == "Preview" ? "Describe a computer task" :
             Get<StackPanel>("Messages").Children.Count == 0 ? "Ask anything" : "Ask a follow-up";
         Get<TextBlock>("Hint").Text = hint;
         AutomationProperties.SetName(question, hint);
-        Btn("Send").Content = busy ? "\uE71A" : empty ? "\uE722" : "\uE898";
-        string title = busy ? "Stop" : empty ? "Select an area" : "Send";
+        Btn("Send").Content = busy ? "\uE71A" : Local ? "\uE72A" : empty && CanAttach ? "\uE722" : "\uE898";
+        string title = busy ? "Stop" : Local ? "Open selected result" : empty && CanAttach ? "Select an area" : "Send";
         Btn("Send").ToolTip = title;
         AutomationProperties.SetName(Btn("Send"), title);
-        Btn("Send").IsEnabled = busy || !empty || CanAttach;
+        Btn("Send").IsEnabled = Local ? results.Count > 0 : busy || !empty || CanAttach;
+        Btn("Mode").Content = Local ? "‹  Back to chat" : mode + "  ▾";
+        Btn("Mode").ToolTip = Local ? "Back to chat (Esc)" : "Choose a model or task";
+        Visible("Local", !Local);
+        Btn("Local").IsEnabled = !busy;
         foreach (string name in new[] { "Share", "Add" }) { Visible(name, CanAttach); Btn(name).IsEnabled = !busy; }
-        foreach (string name in new[] { "Mode", "Configure" }) Btn(name).IsEnabled = !busy;
+        Btn("Mode").IsEnabled = !busy;
+        Btn("Configure").IsEnabled = !busy && !Local;
         question.IsReadOnly = busy;
     }
 
-    bool CanAttach { get { return mode == "Gemini" || (mode == "API key" && account != null); } }
+    bool CanAttach { get { return !Local && (mode == "Gemini" || (mode == "API key" && account != null)); } }
     void Attach(string kind)
     {
         if (busy || !CanAttach) return;
@@ -484,7 +595,13 @@ class Launcher : System.Windows.Forms.IWin32Window
         selecting = true;
         try
         {
-            if (kind == "Image file")
+            if (kind == "Clipboard image")
+            {
+                image = Clipboard.GetImage();
+                if (image == null || (long)image.PixelWidth * image.PixelHeight > 50000000)
+                    throw new InvalidOperationException();
+            }
+            else if (kind == "Image file")
             {
                 var open = new Microsoft.Win32.OpenFileDialog { Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp" };
                 if (open.ShowDialog(panel) != true) return;
@@ -527,7 +644,9 @@ class Launcher : System.Windows.Forms.IWin32Window
     void Cancel()
     {
         CloseApproval();
+        ClearPartial();
         Write(new { mode = "Cancel" }); request++; busy = false; Refresh(); Notice("Stopped.");
+        question.Focus();
     }
     void YieldDesktop()
     {
@@ -537,6 +656,8 @@ class Launcher : System.Windows.Forms.IWin32Window
     }
     void Reset()
     {
+        if (Local) ToggleLocal();
+        partialAnswer = null;
         CloseApproval();
         Write(new { mode = "Reset" }); request++; busy = false;
         Get<StackPanel>("Messages").Children.Clear(); Settings(false);
@@ -545,6 +666,7 @@ class Launcher : System.Windows.Forms.IWin32Window
     }
     void Ask()
     {
+        if (Local) { if (results.Count > 0) OpenMatch(results[selected]); return; }
         string text = question.Text.Trim();
         if (text == "" || busy) return;
         bool personal = mode != "Search" && mode != "Gemini";
@@ -552,8 +674,14 @@ class Launcher : System.Windows.Forms.IWin32Window
         if (Direct)
         {
             string warning = mode == "Live" ? "Allow mouse and keyboard control? Press Esc twice to stop." : "Preview only. No mouse or keyboard input.";
-            if (MessageBox.Show(panel, warning + "\n\nScreenshots will go to " + Destination.url + " (" + Destination.model + "). API charges may apply.\n\n" + text,
-                "Freefall", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            prompting = true;
+            try
+            {
+                if (MessageBox.Show(panel, warning + "\n\nScreenshots will go to " + Destination.url + " (" + Destination.model + "). API charges may apply.\n\n" + text,
+                    "Freefall", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            }
+            finally { EndPrompt(); }
+            if (exiting) return;
         }
         bool desktop = mode == "Live" || mode == "Preview" || context == "Windows MCP";
         try
@@ -600,13 +728,20 @@ class Launcher : System.Windows.Forms.IWin32Window
                     if (picker.ShowDialog(this) == System.Windows.Forms.DialogResult.OK) decision = picker.SelectedPath;
             }
         }
-        finally { prompting = false; }
-        if (exiting) HostStopped();
-        else if (busy && reply.id == request)
+        finally { EndPrompt(); }
+        if (!exiting && busy && reply.id == request)
         {
             if (reply.kind == "desktop" && decision == "allow") YieldDesktop();
             Write(new { approval = reply.approval, decision = decision });
         }
+    }
+    void ClearPartial()
+    {
+        if (partialAnswer == null) return;
+        var messages = Get<StackPanel>("Messages").Children;
+        messages.Remove(partialAnswer);
+        partialAnswer = null;
+        Visible("Answers", messages.Count > 0);
     }
     void Receive(Reply reply)
     {
@@ -623,12 +758,28 @@ class Launcher : System.Windows.Forms.IWin32Window
             return;
         }
         if (reply.id != request || !busy) return;
+        var scroll = Get<ScrollViewer>("Answers");
+        var list = Get<StackPanel>("Messages");
+        if (reply.delta != null)
+        {
+            bool follow = partialAnswer == null || scroll.ScrollableHeight - scroll.VerticalOffset < 4;
+            if (partialAnswer == null)
+            {
+                partialAnswer = Paragraph("");
+                list.Children.Add(partialAnswer);
+                Visible("Answers", true);
+                Notice("Gemini is answering…");
+            }
+            partialAnswer.AppendText(reply.delta);
+            if (follow) scroll.ScrollToEnd();
+            return;
+        }
+        ClearPartial();
         busy = false;
         CloseApproval();
         if (returnAfterAnswer) Show();
         if (!String.IsNullOrEmpty(reply.error)) { Notice(reply.error); Refresh(); return; }
         Notice(null);
-        var list = Get<StackPanel>("Messages");
         var prompt = new TextBlock { Text = question.Text, TextWrapping = TextWrapping.Wrap, FontSize = 15 };
         list.Children.Add(new Border
         {
@@ -639,7 +790,15 @@ class Launcher : System.Windows.Forms.IWin32Window
             Margin = new Thickness(56, 8, 0, 10),
             Padding = new Thickness(14, 9, 14, 9)
         });
-        list.Children.Add(Paragraph(reply.text));
+        var answer = Paragraph(reply.text);
+        list.Children.Add(answer);
+        var copy = new Button { Content = "Copy answer", HorizontalAlignment = HorizontalAlignment.Left,
+            FontSize = 12, Margin = new Thickness(0,0,0,6), ToolTip = "Copy this answer to the clipboard" };
+        copy.Click += (s, e) => {
+            try { Clipboard.SetText(answer.Text); Notice("Answer copied."); }
+            catch (ExternalException) { Notice("Clipboard busy. Try copying again."); }
+        };
+        list.Children.Add(copy);
         if (reply.cards != null) foreach (var card in reply.cards)
         {
             Uri uri;
@@ -667,7 +826,8 @@ class Launcher : System.Windows.Forms.IWin32Window
         }
         while (list.Children.Count > 42) list.Children.RemoveAt(0);
         Visible("Answers", true); question.Clear(); Refresh();
-        var scroll = Get<ScrollViewer>("Answers"); scroll.UpdateLayout(); prompt.BringIntoView();
+        scroll.UpdateLayout();
+        scroll.ScrollToVerticalOffset(Math.Max(0, answer.TranslatePoint(new Point(), list).Y - Math.Min(65, prompt.ActualHeight + 32)));
         AutomationProperties.SetName(scroll, reply.text);
         Announce(scroll);
         if (panel.IsActive) question.Focus();

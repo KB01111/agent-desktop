@@ -25,7 +25,9 @@ without loading Lynxtron or CEF. From source,
 run `npm ci` and `npm run build:companion`, then open
 `dist\companion\QuickQuestion.exe`. Keep the sibling `pi` directory and the
 companion files together. Press Esc to hide, Alt + Space to bring it back,
-and × to quit. The standalone app stores its own encrypted profile under
+and × to quit. Click the Helios tray icon or launch the executable again to
+reopen the same window and draft, even when both shortcuts are taken.
+The standalone app stores its own encrypted profile under
 `%LOCALAPPDATA%\AgentDesktop\QuickQuestion`. Run only one launcher at a time
 to avoid registering competing shortcuts.
 
@@ -34,18 +36,27 @@ owns that shortcut, try **Ctrl + Alt + Space** or select **Quick Question** in
 the sidebar. The header shows the available shortcut. The desktop can stay
 minimized. Closing the desktop also exits the companion.
 
+- **Pin** keeps the panel open across app switches. By default an idle panel
+  hides when you switch away. Hiding keeps the conversation and draft, clears
+  attachments, and returns you to the previous app when you dismiss it.
+- **This PC** (Ctrl + K) searches Start Menu shortcuts and filenames directly
+  on Desktop and in Documents. It reads names locally and keeps your chat draft
+  separate. Use ↑ or ↓ and Enter to open an app or show a file in Explorer.
+  Esc returns to chat. Ctrl + N starts a new conversation.
 - **Gemini** uses the Google account signed into [Antigravity CLI](https://antigravity.google/docs/cli/).
   Install the Windows CLI, run `agy login` and check `agy models` and `agy usage`.
   Google retired [consumer Gemini CLI sign-in](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals).
   Account access and quota are managed by Google. Quick Question starts a fresh
   ACP session with no Pi tools and declines tool requests. It never switches to
-  paid API keys on failure.
+  paid API keys on failure. Replies appear as they arrive. Stop discards the
+  partial answer and keeps your question. Use **Copy answer** after completion.
 - **Share screen** takes a single image of the previously focused window,
   its display, or a rectangle you drag. The camera shortcut selects a rectangle.
   Hover over the thumbnail to review it or click to remove it. Protected windows
   can appear blank. Capture happens only when you choose it. Send shares the
   selected image once with Gemini or your selected API provider.
-  The paperclip also accepts an image file.
+  The paperclip also accepts an image file. Ctrl + V attaches a clipboard
+  image when the clipboard has no text.
 - **Paperclip → Windows MCP** reads window titles and UI text when you send, including
   potentially private information. Install [uv](https://docs.astral.sh/uv/)
   first. The first request uses uvx to download Windows MCP 0.8.5. Only Snapshot
@@ -97,6 +108,14 @@ Windows 11 x64. After building, run `./scripts/check-companion.ps1` and
 capture, settings, the embedded panel and the standalone chat. These checks use
 synthetic data and a loopback provider. `node scripts/check-standalone.mjs`
 also checks that Pi respects a declined Freefall request in an isolated folder.
+Run `./scripts/check-desktop-companion.ps1` after `npm run build` with the app
+closed to verify desktop startup, hotkey handling, focus, draft retention and
+shutdown. Use `-Packaged` after `npm run pack` for the unpacked Windows build.
+Add `-Keyboard` in an interactive session to test the registered global shortcut,
+Ctrl + K and Escape using keyboard input while the test windows have focus.
+Use `-Standalone path\to\QuickQuestion.exe` to check a standalone copy.
+The optional `-LiveGemini` switch sends two arithmetic prompts to your signed-in
+Google account and checks the follow-up answer.
 
 ### Freefall in Helios Pi
 

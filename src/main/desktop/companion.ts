@@ -27,6 +27,7 @@ export async function answerQuestion(
   directory: string,
   dialog: ActionDialog,
   signal: AbortSignal,
+  onText?: (chunk: string) => void,
 ) {
   if (r.mode === 'Search') return searchAnswer(r.text, signal);
   if (r.mode === 'Gemini' || r.mode === 'API key') {
@@ -35,7 +36,7 @@ export async function answerQuestion(
     const input = { history, desktopText, question: r.text };
     if (r.mode === 'API key')
       return { text: await askProvider(r.profile, { ...input, image: r.image }, signal) };
-    return { text: await quickQuestion(JSON.stringify(input), r.image, signal) };
+    return { text: await quickQuestion(JSON.stringify(input), r.image, signal, onText) };
   }
   const desktop = profile(r.freefallProfile ?? r.profile);
   if (r.mode === 'Preview' || r.mode === 'Live')
@@ -210,6 +211,18 @@ export function connectPanel(
     const job = (pending = new AbortController());
     const short = ['Gemini', 'API key', 'Search'].includes(r.mode);
     const timeout = setTimeout(() => job.abort(), short ? 150000 : 600000);
+    // Coalesce small ACP updates so the WPF dispatcher can keep up. The
+    // final reply always contains the complete, validated answer.
+    let delta = '';
+    let flush: NodeJS.Timeout | undefined;
+    function stream(chunk: string) {
+      delta += chunk;
+      flush ??= setTimeout(() => {
+        if (pending === job && !job.signal.aborted) send({ id: r.id, delta });
+        delta = '';
+        flush = undefined;
+      }, 65);
+    }
     try {
       const result = await answerQuestion(
         r,
@@ -217,6 +230,7 @@ export function connectPanel(
         directory,
         localDialogs(r.id, job.signal),
         job.signal,
+        stream,
       );
       job.signal.throwIfAborted();
       if (['Gemini', 'Pi', 'API key'].includes(r.mode)) {
@@ -243,6 +257,7 @@ export function connectPanel(
         });
     } finally {
       clearTimeout(timeout);
+      clearTimeout(flush);
       job.abort();
       if (pending === job) pending = undefined;
     }

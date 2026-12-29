@@ -89,6 +89,19 @@ try {
   if ((Find-Control Question).Current.Name -ne 'Ask anything') {throw 'Missing initial prompt label'}
   $inputBox = (Find-Control Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
   $inputBox.SetValue('Hello ' + [char]0x00e5)
+  Invoke-Control Local
+  if ((Find-Control Question).Current.Name -ne 'Find apps and files' -or $inputBox.Current.Value) {throw 'Draft leaked into local search'}
+  $inputBox.SetValue('DefinitelyMissing-' + [Guid]::NewGuid())
+  for ($i=0; $i -lt 50 -and (Find-Control Notice).Current.Name -notlike 'No matching*'; $i++) {Start-Sleep -Milliseconds 100}
+  if ((Find-Control Send).Current.IsEnabled -or (Find-Control Notice).Current.Name -notlike 'No matching*') {throw 'Local query can be submitted without results'}
+  $inputBox.SetValue('PowerShell')
+  Start-Sleep -Milliseconds 200
+  if ((Find-Control Send).Current.IsEnabled) {Save-LauncherFrame 'local.png'}
+  Invoke-Control Mode
+  if ($inputBox.Current.Value -ne ('Hello ' + [char]0x00e5)) {throw 'Local search lost the draft'}
+  Invoke-Control Pin
+  if ((Find-Control Pin).Current.Name -ne 'Hide when switching apps') {throw 'Missing pin state'}
+  Invoke-Control Pin
   $textPattern = (Find-Control Question).GetCurrentPattern([Windows.Automation.TextPattern]::Pattern)
   $textPattern.DocumentRange.Select()
   Start-Sleep -Milliseconds 150
@@ -96,12 +109,32 @@ try {
   Invoke-Control Send
   $message = Read-Request
   if ($message.mode -ne 'Gemini' -or $message.image -or $message.profile -or $message.text -ne ('Hello ' + [char]0x00e5)) {throw 'Unexpected request'}
+  $proc.StandardInput.WriteLine((@{id=$message.id;delta='Partial answer'}|ConvertTo-Json -Compress))
+  Start-Sleep -Milliseconds 250
+  if ((Find-Control Answers).Current.IsOffscreen -or (Find-Control Send).Current.Name -ne 'Stop') {throw 'Streaming not visible or stoppable'}
+  Invoke-Control Send
+  if ((Read-Request).mode -ne 'Cancel') {throw 'Streaming was not cancelled'}
+  $proc.StandardInput.WriteLine((@{id=$message.id;text='Late reply'}|ConvertTo-Json -Compress))
+  Start-Sleep -Milliseconds 150
+  if ($inputBox.Current.Value -ne $message.text -or (Find-Control Question).Current.Name -ne 'Ask anything') {throw 'Partial or stale answer survived cancellation'}
+  Invoke-Control Send
+  $message = Read-Request
+  $proc.StandardInput.WriteLine((@{id=$message.id;delta='Native test'}|ConvertTo-Json -Compress))
   $proc.StandardInput.WriteLine((@{id=$message.id;text='Native test response'}|ConvertTo-Json -Compress))
   Start-Sleep -Milliseconds 300
   if ($inputBox.Current.Value -or (Find-Control Answers).Current.IsOffscreen) {throw 'Answer did not render'}
   if ((Find-Control Answers).Current.Name -ne 'Native test response') {throw 'Missing accessible answer'}
   if ((Find-Control Question).Current.Name -ne 'Ask a follow-up') {throw 'Stale prompt label'}
   Save-LauncherFrame 'answer.png'
+  $inputBox.SetValue('Follow up')
+  Invoke-Control Send
+  $message = Read-Request
+  $proc.StandardInput.WriteLine((@{id=$message.id;text=('A long answer. ' * 300)}|ConvertTo-Json -Compress))
+  Start-Sleep -Milliseconds 350
+  $scroll = (Find-Control Answers).GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+  if (!$scroll.Current.VerticallyScrollable -or $scroll.Current.VerticalScrollPercent -le 0 -or $scroll.Current.VerticalScrollPercent -ge 95) {throw 'Wrong long answer position'}
+  if ((Find-Control Send).Current.IsOffscreen) {throw 'Composer clipped'}
+  Save-LauncherFrame 'long.png'
   Invoke-Control Configure
   Save-LauncherFrame 'settings.png'
   $vendor = Find-Control Vendor

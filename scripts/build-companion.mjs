@@ -15,6 +15,7 @@ if (process.platform === 'win32') {
       '/optimize+',
       '/utf8output',
       '/codepage:65001',
+      '/win32icon:' + path.resolve('windows/QuickQuestion.ico'),
       '/out:' + path.resolve(output, 'QuickQuestion.exe'),
       '/resource:' + path.resolve('windows/Launcher.xaml') + ',Launcher.xaml',
       ...['WindowsBase', 'PresentationCore', 'PresentationFramework'].map(
@@ -26,6 +27,7 @@ if (process.platform === 'win32') {
       '/reference:System.Drawing.dll',
       '/reference:System.Windows.Forms.dll',
       path.resolve('windows/Launcher.cs'),
+      path.resolve('windows/LocalSearch.cs'),
       path.resolve('windows/Capture.cs'),
     ],
     { stdio: 'inherit' },
