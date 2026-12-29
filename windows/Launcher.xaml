@@ -19,7 +19,7 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="surface" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Background" Value="#BBD8FF"/><Setter Property="Foreground" Value="#10223B"/></Trigger>
@@ -68,19 +68,20 @@
         <GradientStop Color="#EF1D2028" Offset="1"/>
       </LinearGradientBrush>
     </Border.Background>
-    <StackPanel>
-      <Grid Name="Header" Background="Transparent" Height="33" Margin="3,0,-5,3">
+    <DockPanel>
+      <Grid Name="Header" DockPanel.Dock="Top" Background="Transparent" Height="33" Margin="3,0,-5,3">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Canvas Width="25" Height="22" Margin="0,0,9,0">
             <Path Data="M2,13 A10.5,10.5 0 0 1 23,13 Z" Fill="{StaticResource Accent}"/>
             <Path Data="M1,16 L24,16 M6,19.5 L19,19.5" Stroke="{StaticResource Accent}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
           </Canvas>
           <TextBlock Text="Helios" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
-          <Border CornerRadius="5" BorderThickness="1" BorderBrush="{StaticResource Edge}" Margin="12,1,0,0" Padding="6,1">
+          <Border Name="ShortcutBadge" CornerRadius="5" BorderThickness="1" BorderBrush="{StaticResource Edge}" Margin="12,1,0,0" Padding="6,1">
             <TextBlock Name="Shortcut" FontSize="11" Foreground="{StaticResource Muted}"/>
           </Border>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+          <Button Name="Pin" FontFamily="Segoe MDL2 Assets" Content="&#xE718;" ToolTip="Keep open when switching apps" AutomationProperties.Name="Keep open when switching apps"/>
           <Button Name="NewChat" FontFamily="Segoe MDL2 Assets" Content="&#xE70F;" ToolTip="New question" AutomationProperties.Name="New question"/>
           <Button Name="Configure" FontFamily="Segoe MDL2 Assets" Content="&#xE713;" ToolTip="API provider settings" AutomationProperties.Name="API provider settings"/>
           <Rectangle Width="1" Height="14" Fill="{StaticResource Edge}" Margin="6,0"/>
@@ -88,7 +89,30 @@
           <Button Name="Dismiss" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;" FontSize="11" ToolTip="Clear and close" AutomationProperties.Name="Clear and close"/>
         </StackPanel>
       </Grid>
-      <StackPanel Name="Settings" Visibility="Collapsed" Margin="5,12,5,8">
+      <Border Name="Composer" DockPanel.Dock="Bottom">
+        <StackPanel>
+          <Button Name="Attachment" HorizontalAlignment="Left" Visibility="Collapsed" Background="{StaticResource Surface}" Margin="3,8,0,0" ToolTip="Remove attachment"/>
+          <Grid Margin="3,13,3,14">
+            <TextBlock Name="Hint" Text="Ask anything" Foreground="#C4C5CC" FontSize="20" Margin="2,0"/>
+            <TextBox Name="Question" FontSize="20" Background="Transparent" BorderThickness="0" Padding="0" TextWrapping="Wrap" MaxLength="12000" AcceptsReturn="True" MinHeight="33" MaxHeight="102" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Ask anything"/>
+          </Grid>
+          <DockPanel LastChildFill="False" Height="34">
+            <Button Name="Send" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Content="&#xE722;" Background="{StaticResource Accent}" Foreground="#10223B" Width="37" FontSize="17" ToolTip="Select an area" AutomationProperties.Name="Select an area"/>
+            <Button Name="Mode" Content="Gemini  ▾" Background="{StaticResource Surface}" Foreground="{StaticResource Ink}" Padding="12,4" FontWeight="SemiBold" ToolTip="Choose a model or task"/>
+            <Button Name="Share" Margin="7,0,0,0" Padding="9,4" ToolTip="Capture a window, display or area" AutomationProperties.Name="Share screen">
+              <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" VerticalAlignment="Center"/><TextBlock Name="ShareLabel" Margin="8,0,0,0" Text="Share screen"/></StackPanel>
+            </Button>
+            <Button Name="Add" FontFamily="Segoe MDL2 Assets" Content="&#xE723;" FontSize="16" ToolTip="Attach an image or Windows context" AutomationProperties.Name="Add context"/>
+            <Button Name="Local" ToolTip="Find apps and files on this PC (Ctrl+K)" AutomationProperties.Name="Find apps and files">
+              <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" VerticalAlignment="Center"/><TextBlock Name="LocalLabel" Margin="8,0,0,0" Text="This PC"/></StackPanel>
+            </Button>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+      <TextBlock Name="Notice" DockPanel.Dock="Bottom" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" TextWrapping="Wrap" Margin="14,2,14,9" Foreground="{StaticResource Accent}"/>
+      <Grid>
+      <ScrollViewer Name="SettingsScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <StackPanel Name="Settings" Margin="5,12,5,8">
         <Button Name="Saved" HorizontalContentAlignment="Left" Margin="0,0,0,5" ToolTip="Switch chat profile or add a new one"/>
         <TextBlock Name="ProviderLabel" Text="Provider" Margin="0,0,0,3"/>
         <ComboBox Name="Vendor" AutomationProperties.Name="Provider" AutomationProperties.LabeledBy="{Binding ElementName=ProviderLabel}" Foreground="{StaticResource Ink}">
@@ -142,33 +166,20 @@
         <PasswordBox Name="Secret" Background="#B0121419" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Edge}" CaretBrush="{StaticResource Accent}" Padding="6,4" AutomationProperties.Name="API key"/>
         <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6" Text="Leave blank to reuse this profile’s key or connect locally without a key. Windows encrypts saved profiles. Pi needs tools and Freefall needs vision."/>
         <Button Name="Vision" HorizontalContentAlignment="Left" Margin="0,0,0,6" ToolTip="Choose a saved profile for Freefall screenshots and control"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <WrapPanel HorizontalAlignment="Right">
           <Button Name="Forget" Content="Forget profile" Foreground="#FFAC95"/>
           <Button Name="Back" Content="Cancel" Margin="8,0"/>
           <Button Name="Save" Content="Save provider" Background="{StaticResource Accent}" Foreground="#10223B" Padding="15,6"/>
-        </StackPanel>
+        </WrapPanel>
       </StackPanel>
+      </ScrollViewer>
+      <ScrollViewer Name="LocalScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" MaxHeight="326">
+        <StackPanel Name="Matches"/>
+      </ScrollViewer>
       <ScrollViewer Name="Answers" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" MaxHeight="326" VerticalScrollBarVisibility="Auto" Margin="10,0,6,9">
         <StackPanel Name="Messages" Margin="8,4,8,8"/>
       </ScrollViewer>
-      <TextBlock Name="Notice" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" TextWrapping="Wrap" Margin="14,2,14,9" Foreground="{StaticResource Accent}"/>
-      <Border Name="Composer">
-        <StackPanel>
-          <Button Name="Attachment" HorizontalAlignment="Left" Visibility="Collapsed" Background="{StaticResource Surface}" Margin="3,8,0,0" ToolTip="Remove attachment"/>
-          <Grid Margin="3,13,3,14">
-            <TextBlock Name="Hint" Text="Ask anything" Foreground="#C4C5CC" FontSize="20" Margin="2,0"/>
-            <TextBox Name="Question" FontSize="20" Background="Transparent" BorderThickness="0" Padding="0" TextWrapping="Wrap" MaxLength="12000" AcceptsReturn="True" MinHeight="33" MaxHeight="102" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Ask anything"/>
-          </Grid>
-          <DockPanel LastChildFill="False" Height="34">
-            <Button Name="Send" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Content="&#xE722;" Background="{StaticResource Accent}" Foreground="#10223B" Width="37" FontSize="17" ToolTip="Select an area" AutomationProperties.Name="Select an area"/>
-            <Button Name="Mode" Content="Gemini  ▾" Background="{StaticResource Surface}" Foreground="{StaticResource Ink}" Padding="12,4" FontWeight="SemiBold" ToolTip="Choose Gemini, API key, Pi, search or Freefall"/>
-            <Button Name="Share" Margin="7,0,0,0" Padding="9,4" ToolTip="Capture a window, display or area">
-              <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Share screen"/></StackPanel>
-            </Button>
-            <Button Name="Add" FontFamily="Segoe MDL2 Assets" Content="&#xE723;" FontSize="16" ToolTip="Attach an image or Windows context" AutomationProperties.Name="Add context"/>
-          </DockPanel>
-        </StackPanel>
-      </Border>
-    </StackPanel>
+      </Grid>
+    </DockPanel>
   </Border>
 </Window>

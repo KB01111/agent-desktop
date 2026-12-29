@@ -58,6 +58,12 @@ try {
   $proc = [Diagnostics.Process]::Start($info)
   $desktop = [Windows.Automation.AutomationElement]::RootElement
   $window = Find-LauncherWindow
+  (Get-LauncherControl Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Keep this draft')
+  Invoke-LauncherButton (Get-LauncherControl Minimize)
+  $second = [Diagnostics.Process]::Start($info)
+  if (!$second.WaitForExit(5000)) { $second.Kill(); throw 'Duplicate standalone instance' }
+  $window = Find-LauncherWindow
+  if ((Get-LauncherControl Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'Keep this draft') {throw 'Reopening lost the draft'}
   Select-LauncherMode 'Quick Question'
   $box = (Get-LauncherControl Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
   $box.SetValue('Standalone fixture')

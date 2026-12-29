@@ -6,7 +6,12 @@ import { createInterface } from 'node:readline';
 import { terminate, windowsEnv } from './windows.ts';
 
 // Use the signed-in Google client. No token files, API keys or Pi tools cross this boundary.
-export async function quickQuestion(text: string, image: string | undefined, signal: AbortSignal) {
+export async function quickQuestion(
+  text: string,
+  image: string | undefined,
+  signal: AbortSignal,
+  onText?: (chunk: string) => void,
+) {
   signal.throwIfAborted();
   const installed = path.join(process.env.LOCALAPPDATA!, 'agy/bin/agy.exe');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-question-'));
@@ -75,9 +80,12 @@ export async function quickQuestion(text: string, image: string | undefined, sig
               params?.sessionId === sessionId &&
               update?.sessionUpdate === 'agent_message_chunk' &&
               update.content.type === 'text'
-            )
-              answer += update.content.text;
-            if (answer.length > 100000) fail();
+            ) {
+              const chunk = update.content.text;
+              if (typeof chunk !== 'string' || answer.length + chunk.length > 100000) return fail();
+              answer += chunk;
+              if (chunk) onText?.(chunk);
+            }
           } else if (id === 1) {
             if (image && !result.agentCapabilities?.promptCapabilities?.image) return fail();
             send(2, 'session/new', { cwd, mcpServers: [] });
