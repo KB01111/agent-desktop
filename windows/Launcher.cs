@@ -156,7 +156,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         if (reopen != null)
         {
             activation = ThreadPool.RegisterWaitForSingleObject(reopen,
-                (s, elapsed) => app.Dispatcher.BeginInvoke(new Action(launcher.Show)), null, Timeout.Infinite, false);
+                (s, elapsed) => app.Dispatcher.BeginInvoke(new Action(launcher.ActivateLauncher)), null, Timeout.Infinite, false);
             launcher.CreateTray();
         }
         var reader = new Thread(launcher.Read) { IsBackground = true };
@@ -176,13 +176,13 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     void CreateTray()
     {
         var menu = new System.Windows.Forms.ContextMenu();
-        menu.MenuItems.Add("Open Quick Question", (s, e) => Show());
+        menu.MenuItems.Add("Open Quick Question", (s, e) => ActivateLauncher());
         menu.MenuItems.Add("Quit", (s, e) => Dismiss());
         tray = new System.Windows.Forms.NotifyIcon {
             Text = "Helios · Quick Question", Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
             ContextMenu = menu, Visible = true
         };
-        tray.MouseClick += (s, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) Show(); };
+        tray.MouseClick += (s, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) ActivateLauncher(); };
         Application.Current.Exit += (s, e) => { tray.Visible = false; tray.Icon.Dispose(); menu.Dispose(); };
     }
     void Read()
@@ -229,10 +229,16 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     void CloseOwnedPopup()
     {
         if (!prompting) return;
-        const uint GW_ENABLEDPOPUP = 6, GW_OWNER = 4, WM_CLOSE = 0x10;
-        var popup = GetWindow(handle, GW_ENABLEDPOPUP);
-        if (popup != IntPtr.Zero && popup != handle && GetWindow(popup, GW_OWNER) == handle)
+        const uint WM_CLOSE = 0x10;
+        var popup = FindOwnedPopup();
+        if (popup != IntPtr.Zero)
             PostMessage(popup, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+    }
+    IntPtr FindOwnedPopup()
+    {
+        const uint GW_ENABLEDPOPUP = 6, GW_OWNER = 4;
+        var popup = GetWindow(handle, GW_ENABLEDPOPUP);
+        return popup != IntPtr.Zero && popup != handle && GetWindow(popup, GW_OWNER) == handle ? popup : IntPtr.Zero;
     }
     void EndPrompt()
     {
@@ -355,6 +361,12 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             if (panel.IsVisible && panel.IsActive) Hide(); else Show();
         }
         return IntPtr.Zero;
+    }
+    void ActivateLauncher()
+    {
+        if (!prompting) { Show(); return; }
+        var popup = FindOwnedPopup();
+        if (popup != IntPtr.Zero) SetForegroundWindow(popup);
     }
     void Show()
     {
