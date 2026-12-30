@@ -50,6 +50,14 @@ minimized. Closing the desktop also exits the companion.
   ACP session with no Pi tools and declines tool requests. It never switches to
   paid API keys on failure. Replies appear as they arrive. Stop discards the
   partial answer and keeps your question. Use **Copy answer** after completion.
+- Choose **Share screen → Auto-attach window on open** to include the previously
+  focused window when you summon Quick Question in Gemini or API key mode.
+  This also captures the current target when you enable it. The preference
+  persists across restarts. Hover over the thumbnail to check the image,
+  or click it to remove it. Only Send shares the image with the displayed
+  destination. Follow-ups use the conversation without resending the image.
+  Hide and reopen to refresh, or choose **Auto window → Turn off auto-attach**.
+  If a window cannot be captured, the companion never substitutes the display.
 - **Share screen** takes a single image of the previously focused window,
   its display, or a rectangle you drag. The camera shortcut selects a rectangle.
   Hover over the thumbnail to review it or click to remove it. Protected windows

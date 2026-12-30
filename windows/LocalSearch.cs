@@ -69,6 +69,7 @@ partial class Launcher
         }
         else
         {
+            if (capturing) Detach();
             draft = question.Text;
             Visible("Answers", false);
             Visible("Attachment", false);
