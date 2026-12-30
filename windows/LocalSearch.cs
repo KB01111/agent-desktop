@@ -106,7 +106,13 @@ partial class Launcher
         foreach (var match in results)
         {
             var row = new DockPanel();
-            var action = new TextBlock { Text = match.App ? "Open app" : "Show in folder", Foreground = (Brush)panel.Resources["Accent"] };
+            row.Children.Add(new TextBlock {
+                FontFamily = new FontFamily("Segoe MDL2 Assets"), Text = match.App ? "\uE71D" : "\uE8A5",
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,10,0),
+                Foreground = (Brush)panel.Resources["Accent"]
+            });
+            var action = new TextBlock { Text = match.App ? "Open app" : "Show in folder",
+                FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)panel.Resources["Muted"] };
             DockPanel.SetDock(action, Dock.Right);
             row.Children.Add(action);
             row.Children.Add(new TextBlock { Text = match.Name, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0,0,10,0) });
@@ -128,7 +134,15 @@ partial class Launcher
         selected = (index + results.Count) % results.Count;
         var rows = Get<StackPanel>("Matches").Children;
         for (int i = 0; i < rows.Count; i++)
-            ((Button)rows[i]).Background = i == selected ? (Brush)panel.Resources["Surface"] : Brushes.Transparent;
+        {
+            var button = (Button)rows[i];
+            button.Background = i == selected ? (Brush)panel.Resources["Selection"] : Brushes.Transparent;
+            button.Foreground = (Brush)panel.Resources[i == selected ? "Ink" : "Muted"];
+        }
+        bool app = results[selected].App;
+        Get<TextBlock>("ActionLabel").Text = app ? "Open" : "Show in folder";
+        Btn("Send").ToolTip = app ? "Open selected app (Enter)" : "Show selected file in folder (Enter)";
+        AutomationProperties.SetName(Btn("Send"), app ? "Open selected result" : "Show selected file in folder");
         ((Button)rows[selected]).BringIntoView();
     }
 

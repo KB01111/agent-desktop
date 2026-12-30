@@ -34,17 +34,28 @@ import tick from '@phosphor-icons/core/assets/bold/check-bold.svg?raw';
 import bolt from '@phosphor-icons/core/assets/regular/lightning.svg?raw';
 import sliders from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import cube from '@phosphor-icons/core/assets/regular/cube.svg?raw';
+import back from '@phosphor-icons/core/assets/regular/arrow-left.svg?raw';
+import microphone from '@phosphor-icons/core/assets/regular/microphone.svg?raw';
+import speaker from '@phosphor-icons/core/assets/regular/speaker-high.svg?raw';
+import branch from '@phosphor-icons/core/assets/regular/git-branch.svg?raw';
+import quick from '@phosphor-icons/core/assets/regular/terminal-window.svg?raw';
 
 // The Helios mark uses the same center and inset on both sides at every icon size.
-const pi = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+const heliosMark = `
   <rect x="0" y="0" width="64" height="64" rx="16" fill="#163866"/>
   <g fill="#A8CFFF">
     <path d="M10 13a5 5 0 0 1 10 0v9q-7 10 0 20v9a5 5 0 0 1-10 0Z"/>
     <path d="M54 13a5 5 0 0 0-10 0v9q7 10 0 20v9a5 5 0 0 0 10 0Z"/>
     <circle cx="32" cy="32" r="10.5"/>
   </g>
-</svg>`;
+`;
+const pi = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${heliosMark}</svg>`;
 const icons = {
+  back,
+  microphone,
+  speaker,
+  branch,
+  quick,
   more,
   trash,
   code,
@@ -104,11 +115,27 @@ export function Icon({
   );
 }
 
-export function DeskArt({ muse, dark }: { muse: boolean; dark: boolean }) {
+export function DeskArt({ muse, dark, helios }: { muse: boolean; dark: boolean; helios: boolean }) {
   const ink = dark ? '#dedede' : '#303a3a',
     paper = dark ? '#343434' : '#fffaf0',
-    accent = dark ? '#285a9e' : muse ? '#ae90c6' : '#78ad99',
+    accent = dark ? '#285a9e' : helios ? '#8bb6e9' : muse ? '#ae90c6' : '#78ad99',
     gold = '#e6ac66';
+  const workstation = `
+ <path fill="${paper}" d="M75 26q0-7 7-7h112q7 0 7 7v57q0 7-7 7H82q-7 0-7-7z"/>
+ <rect x="81" y="25" width="114" height="54" rx="3" fill="#163866" stroke="none"/>
+ <g stroke="none" transform="translate(116 30) scale(.68)">${heliosMark}</g>
+ <path stroke="#A8CFFF" d="M90 34h12m-12 5h6m74 31h15m-9-5h9"/>
+ <circle cx="190" cy="85" r="1.8" fill="${gold}" stroke="none"/>
+ <path fill="${accent}" d="M27 89h30l-4 26H31z"/>
+ <path d="M42 89V67m0 16L26 66m16 13 13-21"/>
+ <path fill="${accent}" d="M42 80Q12 78 15 53q21 4 27 27Zm0-6q-8-29 17-36 6 21-17 36Z"/>
+ <path fill="${paper}" d="M25 86h34v6H25z"/>
+ <path fill="${accent}" d="M195 104h61v13h-61q-11-6 0-13Z"/>
+ <path fill="${paper}" d="M202 92h49v12h-49q-10-6 0-12Z"/>
+ <path d="M210 98h34m-44 12h27"/>
+ <path fill="${gold}" d="M211 68h27v16q0 7-7 7h-13q-7 0-7-7z"/>
+ <path d="M238 72q17 0 6 10l-6 1m-15-22c-7-7 5-10 0-16m8 16q-3-4 1-8"/>
+ <path fill="${gold}" d="M218 17q1 10 10 11-9 1-10 10-1-9-10-10 9-1 10-11Z"/>`;
   const lamp = `<path fill="${gold}" stroke="none" opacity=".23" d="M92 46l36 6 39 61H85z"/>
  <path d="M44 114L26 63l51-36 19 8M50 114L32 65l46-32 17 7"/>
  <circle cx="29" cy="64" r="5" fill="${gold}"/><circle cx="77" cy="30" r="5" fill="${ink}"/>
@@ -123,15 +150,16 @@ export function DeskArt({ muse, dark }: { muse: boolean; dark: boolean }) {
   return (
     <svg
       className="deskArt"
+      accessibility-element={false}
       content={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 140">
  <g stroke="${ink}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
  <circle stroke="none" fill="${accent}" opacity=".16" cx="139" cy="72" r="60"/>
  <path d="M9 118h259m-232 6h91m38 0h67m-107 5h26"/>
- ${muse ? quill : lamp}
+ ${helios ? workstation : muse ? quill : lamp}
  <path fill="${paper}" d="M74 116l13-25h76l18 25-57 3Z"/>
  <path fill="${paper}" d="M76 112l15-28q30-3 39 5 17-9 36-4l14 27q-26-5-51 4-22-9-53-4Z"/>
  <path d="M130 89l-1 27m-34-25 23 2m-26 4 20 1m-21 5 28 1m21-11 19-3m-18 9 22-3m-22 8 14-2"/>
- <path fill="${gold}" d="M155 44q1 10 10 11-9 1-10 10-1-9-10-10 9-1 10-11Zm-20 21v9m-4-5h8m33-37v11m-5-6h10"/>
+ ${helios ? '' : `<path fill="${gold}" d="M155 44q1 10 10 11-9 1-10 10-1-9-10-10 9-1 10-11Zm-20 21v9m-4-5h8m33-37v11m-5-6h10"/>`}
  </g></svg>`}
     />
   );

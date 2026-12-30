@@ -86,9 +86,24 @@ try {
     $bmp.Dispose()
   }
   Save-LauncherFrame 'png'
+  if ((Find-Control Send).Current.Name -ne 'Select an area') {throw 'Missing capture action'}
   if ((Find-Control Question).Current.Name -ne 'Ask anything') {throw 'Missing initial prompt label'}
   $inputBox = (Find-Control Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
   $inputBox.SetValue('Hello ' + [char]0x00e5)
+  if ((Find-Control Send).Current.Name -ne 'Send') {throw 'Typing did not switch to Send'}
+  Invoke-Control Mode
+  $popupCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty,'Popup')
+  $popup = $window.FindFirst([Windows.Automation.TreeScope]::Descendants,$popupCondition)
+  if (!$popup) {throw 'Missing mode menu'}
+  $choices = $popup.FindAll([Windows.Automation.TreeScope]::Descendants,
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty,'MenuItem'))
+  if ($choices.Count -ne 6 -or $choices[0].Current.Name -ne (Find-Control Mode).Current.Name) {throw 'Wrong mode choices'}
+  $menuHandle = [IntPtr]$popup.Current.NativeWindowHandle
+  $null = [CompanionKeys]::PostMessage($menuHandle,0x100,[IntPtr]0x28,[IntPtr]0)
+  Start-Sleep -Milliseconds 100
+  $null = [CompanionKeys]::PostMessage($menuHandle,0x100,[IntPtr]0x1B,[IntPtr]0)
+  Start-Sleep -Milliseconds 180
+  if ($window.FindFirst([Windows.Automation.TreeScope]::Descendants,$popupCondition) -or $inputBox.Current.Value -ne ('Hello ' + [char]0x00e5)) {throw 'Escape did not dismiss the menu and preserve the draft'}
   Invoke-Control Local
   if ((Find-Control Question).Current.Name -ne 'Find apps and files' -or $inputBox.Current.Value) {throw 'Draft leaked into local search'}
   $inputBox.SetValue('DefinitelyMissing-' + [Guid]::NewGuid())
@@ -124,8 +139,8 @@ try {
   Start-Sleep -Milliseconds 300
   if ($inputBox.Current.Value -or (Find-Control Answers).Current.IsOffscreen) {throw 'Answer did not render'}
   if ((Find-Control Answers).Current.Name -ne 'Native test response') {throw 'Missing accessible answer'}
-  if ((Find-Control Question).Current.Name -ne 'Ask a follow-up') {throw 'Stale prompt label'}
   Save-LauncherFrame 'answer.png'
+  if ((Find-Control Send).Current.Name -ne 'Select an area' -or (Find-Control Question).Current.Name -ne 'Ask a follow-up') {throw 'Follow-up composer did not reset'}
   $inputBox.SetValue('Follow up')
   Invoke-Control Send
   $message = Read-Request
@@ -135,6 +150,17 @@ try {
   if (!$scroll.Current.VerticallyScrollable -or $scroll.Current.VerticalScrollPercent -le 0 -or $scroll.Current.VerticalScrollPercent -ge 95) {throw 'Wrong long answer position'}
   if ((Find-Control Send).Current.IsOffscreen) {throw 'Composer clipped'}
   Save-LauncherFrame 'long.png'
+  $inputBox.SetValue('Keep my reading position')
+  Invoke-Control Send
+  $message = Read-Request
+  $streamText = 'A streaming answer with several lines. ' * 180
+  $proc.StandardInput.WriteLine((@{id=$message.id;delta=$streamText}|ConvertTo-Json -Compress))
+  Start-Sleep -Milliseconds 350
+  $scroll.SetScrollPercent(-1,75)
+  Start-Sleep -Milliseconds 200
+  $proc.StandardInput.WriteLine((@{id=$message.id;text=$streamText}|ConvertTo-Json -Compress))
+  Start-Sleep -Milliseconds 350
+  if ([Math]::Abs($scroll.Current.VerticalScrollPercent - 75) -gt 4) {throw 'Final reply moved the reader away from the streamed passage'}
   Invoke-Control Configure
   Save-LauncherFrame 'settings.png'
   $vendor = Find-Control Vendor
@@ -152,6 +178,9 @@ try {
   Invoke-Control Save
   if ((Find-Control Notice).Current.Name -notlike 'Enter a valid model*') {throw 'Missing validation status'}
   (Find-Control Model).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('fixture-model')
+  Invoke-Control Save
+  if ((Find-Control Notice).Current.Name -notlike 'Enter the API key*') {throw 'Missing API key guidance'}
+  Save-LauncherFrame 'validation.png'
   (Find-Control Secret).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('fixture-secret')
   Invoke-Control Save
   if ((Read-Request).mode -ne 'Reset') {throw 'Provider change did not reset the conversation'}

@@ -11,7 +11,6 @@
 }
 .settingsTabs {
   padding: 4px;
-  margin-bottom: 26px;
   background-color: var(--sheet);
   border-radius: 14px;
   column-gap: 4px;
@@ -95,12 +94,6 @@
 }
 .activeModelTab {
   border-bottom-color: var(--accent);
-}
-.modelSearch {
-  background-color: var(--sheet);
-  padding: 0 14px;
-  border-radius: 12px;
-  border: 1px solid var(--edge);
 }
 .modelItem {
   padding: 15px 0;
@@ -209,8 +202,7 @@
 .runtime:hover,
 .modelAction:hover,
 .portInput:focus,
-.mailInput:focus,
-.libraryBody:focus {
+.mailInput:focus {
   border-color: var(--accent);
 }
 .modelAction:focus {
