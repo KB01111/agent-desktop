@@ -70,6 +70,11 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     int request;
     string mode = "Gemini", context;
     BitmapSource image;
+    string autoFile, encoded;
+    bool autoWindow, capturing;
+    int captureVersion, captureWorker;
+    readonly System.Windows.Threading.DispatcherTimer captureTimeout =
+        new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
     bool busy, selecting, returnAfterAnswer;
     bool pinned;
     TextBox partialAnswer;
@@ -249,6 +254,9 @@ partial class Launcher : System.Windows.Forms.IWin32Window
 
     Launcher(string directory)
     {
+        autoFile = Path.Combine(directory, "auto-window.enabled");
+        autoWindow = File.Exists(autoFile);
+        captureTimeout.Tick += (s, e) => CaptureFailed();
         file = Path.Combine(directory, "quick-provider.bin");
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Launcher.xaml"))
             panel = (Window)XamlReader.Load(stream);
@@ -320,6 +328,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
                 catch (ExternalException) { Notice("Clipboard busy. Try pasting again."); }
             }
         };
+        UpdateAutoLabel();
         Click("Dismiss", Dismiss);
         Click("Minimize", () => Hide());
         Click("Pin", () => {
@@ -340,7 +349,9 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         Click("Vision", () => ProfileMenu(true));
         Click("Forget", Forget);
         Click("Send", () => { if (busy) Cancel(); else if (!Local && question.Text.Trim().Length == 0) Attach("Area"); else Ask(); });
-        Click("Share", () => Menu("Share", new[] { "Window", "Screen", "Area" }, Attach));
+        Click("Share", () => Menu("Share", new[] { "Window", "Screen", "Area", "Auto" }, value => {
+            if (value == "Auto") ToggleAuto(); else Attach(value);
+        }));
         Click("Add", () => Menu("Add", new[] { "Image file", "Windows MCP" }, Attach));
         Click("Attachment", () => { Detach(); Notice(null); question.Focus(); });
         Click("Mode", () => {
@@ -368,14 +379,16 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         var popup = FindOwnedPopup();
         if (popup != IntPtr.Zero) SetForegroundWindow(popup);
     }
-    void Show()
+    void Show(bool summon = true)
     {
         if (selecting || prompting) return;
         returnAfterAnswer = false;
-        if (!panel.IsVisible || !panel.IsActive)
+        bool opening = !panel.IsVisible || !panel.IsActive;
+        if (opening)
         {
             var foreground = Capture.GetForegroundWindow();
             if (foreground != handle) target = foreground;
+            else if (summon) target = IntPtr.Zero;
             var work = System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
             var scale = HwndSource.FromHwnd(handle).CompositionTarget.TransformFromDevice;
             panel.Width = Math.Min(618, work.Width * scale.M11);
@@ -389,6 +402,8 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         }
         panel.Show(); panel.Activate(); SetForegroundWindow(handle);
         if (!Get<StackPanel>("Settings").IsVisible) { question.Focus(); Keyboard.Focus(question); }
+        if (summon && opening && autoWindow && !busy && CanAttach && !Get<StackPanel>("Settings").IsVisible)
+            CaptureWindow();
     }
     void Dismiss()
     {
@@ -475,6 +490,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         secret.Clear();
         if (open)
         {
+            if (capturing) Detach();
             Edit(profiles.active);
             SelectVision(profiles.vision);
         }
@@ -536,6 +552,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     {
         switch (item)
         {
+            case "Auto": return autoWindow ? "Turn off auto-attach" : "Auto-attach window on open";
             case "Window": return "Previous window";
             case "Screen": return "Entire display";
             case "Area": return "Select an area";
@@ -588,9 +605,77 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     }
 
     bool CanAttach { get { return !Local && (mode == "Gemini" || (mode == "API key" && account != null)); } }
+    void UpdateAutoLabel()
+    {
+        Get<TextBlock>("ShareLabel").Text = autoWindow ? "Auto window" : "Share screen";
+        AutomationProperties.SetName(Btn("Share"), autoWindow ? "Share screen, auto-attach on" : "Share screen");
+        Btn("Share").ToolTip = autoWindow ? "Auto-attach is on. Change capture options" : "Capture a window, display or area";
+    }
+    void ToggleAuto()
+    {
+        try
+        {
+            if (autoWindow) File.Delete(autoFile);
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(autoFile));
+                File.WriteAllText(autoFile, "1");
+            }
+        }
+        catch (Exception) { Notice("Could not save capture preferences."); return; }
+        autoWindow = !autoWindow;
+        UpdateAutoLabel();
+        if (autoWindow) CaptureWindow();
+        else { Detach(); Notice("Auto-attach off."); }
+        question.Focus();
+    }
+    void CaptureFailed()
+    {
+        Detach();
+        Notice("Could not capture that window. Select an area or send without an image.");
+    }
+    void CaptureWindow()
+    {
+        Detach();
+        IntPtr source = target;
+        if (source == IntPtr.Zero || source == handle || Interlocked.Exchange(ref captureWorker, 1) != 0)
+        {
+            CaptureFailed();
+            return;
+        }
+        int version = captureVersion;
+        capturing = true;
+        Btn("Attachment").Content = "Capturing window\u2026    \u00D7";
+        AutomationProperties.SetName(Btn("Attachment"), "Cancel window capture");
+        Visible("Attachment", true);
+        Notice(null);
+        captureTimeout.Start();
+        ThreadPool.QueueUserWorkItem(_ => {
+            BitmapSource frame = null;
+            string png = null;
+            try
+            {
+                frame = Capture.Read("Window", source);
+                frame.Freeze();
+                png = Capture.Encode(frame);
+            }
+            catch (Exception) { frame = null; }
+            finally { Interlocked.Exchange(ref captureWorker, 0); }
+            panel.Dispatcher.BeginInvoke(new Action(() => {
+                if (version != captureVersion) return;
+                captureTimeout.Stop();
+                capturing = false;
+                if (frame == null) { CaptureFailed(); return; }
+                image = frame;
+                encoded = png;
+                PresentAttachment("Window");
+            }));
+        });
+    }
     void Attach(string kind)
     {
         if (busy || !CanAttach) return;
+        if (kind == "Window") { CaptureWindow(); question.Focus(); return; }
         Detach();
         selecting = true;
         try
@@ -620,24 +705,33 @@ partial class Launcher : System.Windows.Forms.IWin32Window
                 image = Capture.Read(kind, target);
                 if (image == null) return;
             }
-            context = kind;
-            var chip = new StackPanel { Orientation = Orientation.Horizontal };
-            if (image != null)
-            {
-                chip.Children.Add(new Image { Source = image, Height = 35, MaxWidth = 85, Margin = new Thickness(0, 0, 8, 0) });
-                Btn("Attachment").ToolTip = new Image { Source = image, MaxWidth = 440, MaxHeight = 280 };
-            }
-            else Btn("Attachment").ToolTip = "Reads visible UI text when sent. Click to remove.";
-            chip.Children.Add(new TextBlock { Text = Label(kind) + "    ×", VerticalAlignment = VerticalAlignment.Center });
-            Btn("Attachment").Content = chip; Visible("Attachment", true);
-            var destination = mode == "Gemini" ? "Gemini" : new Uri(account.url).Host;
-            Notice("Shared with " + destination + " once when you send. Click the attachment to remove.");
+            PresentAttachment(kind);
         }
         catch { Detach(); Notice("Capture failed. Try selecting an area."); }
         finally { selecting = false; panel.Show(); panel.Activate(); question.Focus(); }
     }
+    void PresentAttachment(string kind)
+    {
+        AutomationProperties.SetName(Btn("Attachment"), "Remove " + Label(kind));
+        context = kind;
+        var chip = new StackPanel { Orientation = Orientation.Horizontal };
+        if (image != null)
+        {
+            chip.Children.Add(new Image { Source = image, Height = 35, MaxWidth = 85, Margin = new Thickness(0, 0, 8, 0) });
+            Btn("Attachment").ToolTip = new Image { Source = image, MaxWidth = 440, MaxHeight = 280 };
+        }
+        else Btn("Attachment").ToolTip = "Reads visible UI text when sent. Click to remove.";
+        chip.Children.Add(new TextBlock { Text = Label(kind) + "    \u00D7", VerticalAlignment = VerticalAlignment.Center });
+        Btn("Attachment").Content = chip; Visible("Attachment", true);
+        var destination = mode == "Gemini" ? "Gemini" : new Uri(account.url).Host;
+        Notice("Shared with " + destination + " once when you send. Click the attachment to remove.");
+    }
     void Detach()
     {
+        captureVersion++;
+        captureTimeout.Stop();
+        capturing = false;
+        encoded = null;
         image = null; context = null; Btn("Attachment").Content = null; Btn("Attachment").ToolTip = null;
         Visible("Attachment", false);
     }
@@ -669,6 +763,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         if (Local) { if (results.Count > 0) OpenMatch(results[selected]); return; }
         string text = question.Text.Trim();
         if (text == "" || busy) return;
+        if (capturing) { Notice("Wait for the preview or remove the capture to send text only."); return; }
         bool personal = mode != "Search" && mode != "Gemini";
         if (personal && Destination == null) { Settings(true); return; }
         if (Direct)
@@ -693,14 +788,14 @@ partial class Launcher : System.Windows.Forms.IWin32Window
                 mode = mode,
                 text = text,
                 context = context,
-                image = image == null ? null : Capture.Encode(image),
+                image = image == null ? null : (encoded ?? Capture.Encode(image)),
                 profile = personal ? Destination : null,
                 freefallProfile = mode == "Pi" ? profiles.At(profiles.vision) : null
             });
         }
         catch
         {
-            if (desktop) Show();
+            if (desktop) Show(false);
             Notice("Unable to send. Try a smaller selection."); return;
         }
         busy = true;
@@ -713,7 +808,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             Write(new { approval = reply.approval, decision = "" });
             return;
         }
-        if (returnAfterAnswer) Show();
+        if (returnAfterAnswer) Show(false);
         string decision = "";
         prompting = true;
         try

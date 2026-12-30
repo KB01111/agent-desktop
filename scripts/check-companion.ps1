@@ -1,4 +1,4 @@
-param([string]$Exe = 'dist\companion\QuickQuestion.exe', [string]$Screenshot)
+param([string]$Exe = 'dist\companion\QuickQuestion.exe', [string]$Screenshot, [switch]$LiveGemini, [switch]$Keyboard)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $root = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
@@ -47,14 +47,14 @@ function Invoke-Control([string]$Name) {
   (Find-Control $Name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 180
 }
-function Read-Request {
+function Read-Request([int]$Timeout = 4000) {
   $read = $proc.StandardOutput.ReadLineAsync()
-  if (!$read.Wait(4000)) {throw 'No request received'}
+  if (!$read.Wait($Timeout)) {throw 'No request received'}
   return ($read.Result | ConvertFrom-Json)
 }
 try {
   $proc.StandardInput.WriteLine('{"show":true,"id":5}')
-  $ack = Read-Request
+  $ack = Read-Request 20000
   if (!$ack.shown -or $ack.id -ne 5) {throw 'Panel did not confirm opening'}
   $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
   for ($i=0; $i -lt 50; $i++) {
@@ -200,9 +200,112 @@ public class TestApproval {
   Invoke-Control Dismiss
   if ((Read-Request).mode -ne 'Reset') {throw 'Session was not cleared'}
   Write-Output 'Companion UI, IPC, answer, settings and dismissal passed.'
+  $proc.StandardInput.Close()
+  if (!$proc.WaitForExit(5000)) {throw 'Panel failed to exit'}
+  $autoFile = Join-Path $root 'auto-window.enabled'
+  if (!$Keyboard) { [IO.File]::WriteAllText($autoFile, '1') }
+  $fixture = [Windows.Forms.Form]::new()
+  $fixture.FormBorderStyle = 'None'
+  $fixture.Size = [Drawing.Size]::new(240,160)
+  $fixture.BackColor = [Drawing.Color]::Orange
+  $fixture.Show()
+  $proc = [Diagnostics.Process]::Start($info)
+  function Open-WithFixture([switch]$Hotkey) {
+    $fixture.Activate()
+    $fixture.Refresh()
+    [Windows.Forms.Application]::DoEvents()
+    if ($capture.GetMethod('GetForegroundWindow').Invoke($null,@()) -ne $fixture.Handle) {throw 'Fixture not focused'}
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    if ($Hotkey) {
+      [Windows.Forms.SendKeys]::SendWait($keys)
+      while ($capture.GetMethod('GetForegroundWindow').Invoke($null,@()) -eq $fixture.Handle -and $timer.ElapsedMilliseconds -lt 4000) {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 10
+      }
+      Write-Output "Hotkey changed foreground in $($timer.ElapsedMilliseconds) ms"
+    } else {
+      $proc.StandardInput.WriteLine('{"show":true,"id":6}')
+      $read = $proc.StandardOutput.ReadLineAsync()
+      while (!$read.IsCompleted -and $timer.ElapsedMilliseconds -lt 20000) {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 10
+      }
+      if (!$read.IsCompleted -or !($read.Result | ConvertFrom-Json).shown) {throw 'No show acknowledgement'}
+      Write-Output "Panel acknowledged in $($timer.ElapsedMilliseconds) ms"
+    }
+    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
+    $script:window = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$match)
+    if ($Keyboard -and !$Hotkey) {
+      Invoke-Control Share
+      $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Auto-attach window on open')
+      $option = $null
+      foreach ($owned in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$match)) {
+        $option = $owned.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+        if ($option) {break}
+      }
+      if (!$option -or $option.Current.ProcessId -ne $proc.Id) {throw 'Missing auto-attach option'}
+      $option.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+      Start-Sleep -Milliseconds 150
+      if (!(Test-Path -LiteralPath $autoFile)) {throw 'Auto-attach preference was not saved'}
+    }
+    for ($i=0; $i -lt 100; $i++) {
+      [Windows.Forms.Application]::DoEvents()
+      Start-Sleep -Milliseconds 25
+      try { if ((Find-Control Attachment).Current.Name -eq 'Remove Previous window') {return} }
+      catch { if ($_.Exception.Message -ne 'Missing Attachment') {throw} }
+    }
+    throw "Missing automatic preview: $((Find-Control Notice).Current.Name)"
+  }
+  Open-WithFixture
+  Invoke-Control Attachment
+  if ($Keyboard) {
+    $keys = switch ((Find-Control Shortcut).Current.Name) {
+      'Alt + Space' { '% ' }
+      'Ctrl + Alt + Space' { '^% ' }
+      default {throw 'No available shortcut'}
+    }
+    if ($capture.GetMethod('GetForegroundWindow').Invoke($null,@()) -ne [IntPtr]$window.Current.NativeWindowHandle) {throw 'Panel lost focus'}
+    [Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Milliseconds 300
+    [Windows.Forms.Application]::DoEvents()
+    if ($capture.GetMethod('GetForegroundWindow').Invoke($null,@()) -ne $fixture.Handle) {throw 'Escape did not restore focus'}
+  } else { Invoke-Control Minimize }
+  Open-WithFixture -Hotkey:$Keyboard
+  if (!(Find-Control Question).Current.HasKeyboardFocus) {throw 'Composer did not get focus'}
+  Save-LauncherFrame 'automatic.png'
+  $box = (Find-Control Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+  $box.SetValue('What color is this?')
+  Invoke-Control Send
+  $sent = Read-Request
+  if ($sent.context -ne 'Window' -or !$sent.image) {throw 'Missing automatic screenshot'}
+  $stream = [IO.MemoryStream]::new([Convert]::FromBase64String($sent.image))
+  $bitmap = [Drawing.Bitmap]::new($stream)
+  try {
+    if ($bitmap.Width -ne 240 -or $bitmap.Height -ne 160 -or $bitmap.GetPixel(120,80).ToArgb() -ne $fixture.BackColor.ToArgb()) {throw 'Wrong automatic screenshot'}
+  } finally { $bitmap.Dispose(); $stream.Dispose() }
+  if ($LiveGemini) {
+    # Only forward the verified test window. Never send a desktop capture.
+    $answer = $sent.image | node --input-type=module -e "
+      import { quickQuestion } from './src/main/desktop/gemini.ts';
+      import { readFileSync } from 'node:fs';
+      const png = readFileSync(0,'utf8').trim();
+      console.log(await quickQuestion('What color fills this image? Reply with one word.', png, AbortSignal.timeout(90000)));
+    "
+    if ($LASTEXITCODE -ne 0 -or $answer.Trim() -notmatch '^orange[.]?$') {throw 'Gemini did not recognize the fixture'}
+    Write-Output 'Live Gemini recognized the captured test window.'
+  }
+  $proc.StandardInput.WriteLine((@{id=$sent.id;text='Orange'} | ConvertTo-Json -Compress))
+  Start-Sleep -Milliseconds 350
+  $box.SetValue('Follow up')
+  Invoke-Control Send
+  $next = Read-Request
+  if ($next.image -or $next.context -or $next.text -ne 'Follow up') {throw 'Attachment leaked into follow-up'}
+  Write-Output 'Automatic window preview, removal, reopen, PNG payload and one-shot follow-up passed.'
 } finally {
   $proc.StandardInput.Close()
   if (!$proc.WaitForExit(3000)) {$proc.Kill()}
+  if ($fixture) {$fixture.Dispose()}
+  if ($autoFile -and (Test-Path -LiteralPath $autoFile)) {Remove-Item -LiteralPath $autoFile}
   $profile = Join-Path $root 'quick-provider.bin'
   if (Test-Path -LiteralPath $profile) {Remove-Item -LiteralPath $profile}
   [IO.Directory]::Delete($root)
