@@ -12,7 +12,7 @@ import {
   type Provider,
   type Transfer,
 } from '../shared/models.ts';
-import { NativeInput } from './NativeFields';
+import { NativeInput, SearchField } from './NativeFields';
 import { Icon, type Glyph } from './DeskArt';
 import './Models.css';
 
@@ -443,19 +443,16 @@ export function ModelPanel({
           </view>
         ))}
       </view>
-      <view className="row modelSearch">
-        <Icon name="search" color={accent} size={17} />
-        <input
-          key={provider + section}
-          className="grow libraryQuery"
-          placeholder={'Search ' + runtime.name + ' models'}
-          accessibility-label="Filter models"
-          bindinput={(e) => {
-            search(e.detail.value);
-            show(10);
-          }}
-        />
-      </view>
+      <SearchField
+        key={provider + section}
+        value={query}
+        color={accent}
+        label={'Search ' + runtime.name + ' models'}
+        change={(text) => {
+          search(text);
+          show(10);
+        }}
+      />
       {section === 'Installed' ? (
         <view key={provider} className="reveal">
           {installed.length > 0 && (

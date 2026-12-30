@@ -145,6 +145,15 @@
 .button {
   padding: 0 12px;
 }
+.iconButton,
+.backToChat {
+  height: 34px;
+  column-gap: 7px;
+  padding: 0 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.backToChat:hover,
 .control:hover,
 .threadAction:hover,
 .button:hover,
@@ -279,10 +288,10 @@
   padding-bottom: 16px;
 }
 .deskArt {
-  width: 210px;
-  height: 105px;
-  max-height: 47%;
-  margin-bottom: 13px;
+  width: 244px;
+  height: 122px;
+  max-height: 54%;
+  margin-bottom: 10px;
 }
 .hero {
   font-family: system-ui, sans-serif;
@@ -356,7 +365,6 @@
 .status {
   height: 40px;
   padding: 0 5px;
-  cursor: pointer;
 }
 .hint {
   color: var(--muted);
@@ -364,7 +372,33 @@
   line-height: 19px;
 }
 .preferences {
-  padding: 38px 0 44px;
+  padding: 26px 0 44px;
+}
+.settingsNav {
+  padding: 18px 0 12px;
+  flex-shrink: 0;
+}
+.settingsContent {
+  padding: 6px 0 44px;
+}
+.narrow .hero {
+  font-size: 27px;
+  line-height: 38px;
+  letter-spacing: -0.6px;
+}
+.narrow .preferences {
+  padding-top: 16px;
+}
+.narrow .settingsNav {
+  padding: 8px 0;
+}
+.narrow .setting {
+  padding: 14px 0;
+}
+.narrow .sub {
+  font-size: 14px;
+  line-height: 21px;
+  margin-top: 5px;
 }
 .setting {
   padding: 19px 0;
@@ -443,6 +477,11 @@
   row-gap: 12px;
   padding: 24px 0;
   border-bottom: 1px solid var(--edge);
+}
+.preferenceForm {
+  padding: 0;
+  border-bottom-width: 0;
+  row-gap: 8px;
 }
 .mailLabel {
   font-size: 14px;
@@ -526,7 +565,7 @@
   column-gap: 4px;
 }
 .librarySearch,
-.libraryBody {
+.editorFrame {
   background-color: var(--sheet);
   border: 1px solid var(--edge);
   border-radius: 12px;
@@ -537,10 +576,30 @@
   height: 44px;
   font-size: 15px;
 }
+.librarySearch.searchFocused {
+  border-color: var(--accent);
+}
+.rail .searchFocused {
+  border-color: #90bafa;
+}
+.clearSearch {
+  width: 30px;
+  height: 30px;
+  margin-right: -6px;
+}
+.rail .clearSearch:hover {
+  background-color: var(--rail-hover);
+}
+.editorFrame {
+  padding: 12px 14px;
+}
+.editorFrame.focused {
+  border-color: var(--accent);
+}
 .libraryBody {
+  background-color: var(--sheet);
   width: 100%;
-  height: 220px;
-  padding: 14px;
+  height: 196px;
   color: var(--ink);
   font-size: 16px;
   line-height: 24px;
@@ -555,14 +614,22 @@
   padding-top: 10px;
 }
 .starter {
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
   cursor: pointer;
   padding: 0 12px;
-  height: 38px;
+  height: 36px;
   column-gap: 7px;
 }
 .starter .label {
   color: var(--muted);
+}
+.narrow .starters {
+  column-gap: 6px;
+}
+.narrow .starter {
+  padding: 0 9px;
+  column-gap: 5px;
 }
 .starter:hover {
   background-color: var(--hover);
@@ -584,13 +651,15 @@
   background-color: var(--tint);
 }
 .piInstructions {
-  height: 112px;
+  height: 88px;
+}
+.narrow .libraryBody {
+  height: 128px;
+}
+.narrow .piInstructions {
+  height: 80px;
 }
 
-.heliosWelcome {
-  margin-bottom: 17px;
-  flex-shrink: 0;
-}
 .threadTools {
   flex-wrap: wrap;
   background-color: var(--sheet);

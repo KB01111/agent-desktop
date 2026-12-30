@@ -16,7 +16,7 @@ import {
 import { Icon, DeskArt, type Glyph } from './DeskArt';
 import './Chat.css';
 import { Activity, ModelPanel, QuickPicker, useModels } from './Models';
-import { NativeInput, NativeText } from './NativeFields';
+import { FramedText, NativeInput, NativeText, SearchField } from './NativeFields';
 import { displayModel, runtimes } from '../shared/models.ts';
 
 function call(method: string, params: Record<string, unknown> = {}): Promise<any> {
@@ -42,14 +42,21 @@ function call(method: string, params: Record<string, unknown> = {}): Promise<any
   });
 }
 const uid = () => Date.now() + '-' + Math.random().toString(36).slice(2);
-function Button({ label, click, kind = '' }: { label: string; click: () => void; kind?: string }) {
+function Button({ label, click, kind = '', icon, iconColor }: {
+  label: string;
+  click: () => void;
+  kind?: string;
+  icon?: Glyph;
+  iconColor?: string;
+}) {
   return (
     <view
-      className={'button ' + kind}
+      className={'button ' + kind + (icon ? ' iconButton' : '')}
       accessibility-role="button"
       accessibility-label={label}
       bindtap={click}
     >
+      {icon && <Icon name={icon} color={iconColor} size={17} />}
       <text className={'label ' + kind + 'Text'}>{label}</text>
     </view>
   );
@@ -59,10 +66,12 @@ function CloudPanel({
   state,
   change,
   choose,
+  standalone = false,
 }: {
   state: CloudState;
   change: (s: CloudState) => void;
   choose: (id: string) => void;
+  standalone?: boolean;
 }) {
   const form = useRef({ origin: '', token: '', name: '' });
   const [kind, pick] = useState('codex'),
@@ -97,35 +106,40 @@ function CloudPanel({
   }
   return (
     <view className="mailSetup">
-      <view className="row">
-        <text className="heading grow">Helios Agent Cloud</text>
-        {state.origin && <Button label="Disconnect" click={() => void perform('disconnect')} />}
-      </view>
+      {(!standalone || state.origin) && (
+        <view className="row">
+          <text className="heading grow">Helios Agent Cloud</text>
+          {state.origin && <Button label="Disconnect" click={() => void perform('disconnect')} />}
+        </view>
+      )}
       {!state.origin ? (
         <>
-          <text className="hint">
-            Use the address of your deployed hub. Your access token stays in memory for this
-            session.
-          </text>
+          <text className="label">Hub URL</text>
           <input
             key="hub-origin"
+            disabled={pending}
             className="mailInput"
             placeholder="https://hub.example.com"
             accessibility-label="Hub URL"
             bindinput={(e) => (form.current.origin = e.detail.value)}
           />
+          <text className="label">Access token</text>
           <input
+            disabled={pending}
             className="mailInput"
             type="password"
             placeholder="Hub access token"
             accessibility-label="Hub access token"
             bindinput={(e) => (form.current.token = e.detail.value)}
           />
-          <Button
-            kind="primary"
-            label={pending ? 'Connecting…' : 'Connect hub'}
-            click={() => void perform('connect')}
-          />
+          <view className="row">
+            <text className="hint grow">Your token stays in memory for this session.</text>
+            <Button
+              kind="primary"
+              label={pending ? 'Connecting…' : 'Connect hub'}
+              click={() => void perform('connect')}
+            />
+          </view>
         </>
       ) : (
         <>
@@ -217,10 +231,11 @@ function Preferences({
 }) {
   const instructions = useRef(models.data?.preferences.instructions ?? '');
   return (
-    <view className="mailSetup reveal">
-      <text className="heading">Helios PiHarness</text>
-      <text className="hint">Custom instructions apply to future Helios replies on this PC.</text>
-      <NativeText
+    <view className="mailSetup preferenceForm reveal">
+      <text className="hero">Preferences</text>
+      <text className="heading">Custom instructions</text>
+      <text className="hint">Applies to future Helios PiHarness replies on this PC.</text>
+      <FramedText
         className="libraryBody piInstructions"
         default-value={instructions.current}
         maxlength={4000}
@@ -360,7 +375,7 @@ function Library({
     }
   }
   return (
-    <scroll-view className="grow" scroll-orientation="vertical">
+    <scroll-view key={edit?.id ?? 'library'} className="grow" scroll-orientation="vertical">
       <view className="column preferences">
         <view className="row">
           <Icon name="books" size={30} color={color} />
@@ -389,7 +404,7 @@ function Library({
               }}
             />
             <text className="mailLabel">{kind === 'note' ? 'Reference text' : 'Prompt text'}</text>
-            <NativeText
+            <FramedText
               className="libraryBody"
               maxlength={kind === 'note' ? 64000 : 24000}
               default-value={edit.body}
@@ -433,7 +448,6 @@ function Library({
           </>
         ) : (
           <>
-            <Retrieval enabled={rag} toggle={toggle} />
             <view className="row libraryBar">
               {(['note', 'prompt'] as const).map((tab) => (
                 <view
@@ -442,6 +456,7 @@ function Library({
                   accessibility-role="button"
                   accessibility-label={tab === 'note' ? 'Notes' : 'Prompts'}
                   bindtap={() => {
+                    if (tab === kind) return;
                     setKind(tab);
                     search('');
                     fail('');
@@ -469,16 +484,7 @@ function Library({
                 <Button label="Retry" click={() => void run('list')} />
               )}
             </view>
-            <view className="row librarySearch">
-              <Icon name="search" color={color} />
-              <NativeInput
-                key={kind}
-                className="grow libraryQuery"
-                placeholder={'Search ' + noun + 's'}
-                default-value={query}
-                bindinput={(e) => search(e.detail.value)}
-              />
-            </view>
+            <SearchField key={kind} value={query} change={search} color={color} label={'Search ' + noun + 's'} />
             {visible?.length === 0 && (
               <view className="setting">
                 <text className="heading">
@@ -522,6 +528,7 @@ function Library({
                 />
               </view>
             ))}
+            <Retrieval enabled={rag} toggle={toggle} />
           </>
         )}
       </view>
@@ -1301,7 +1308,7 @@ export function Chat() {
           </view>
           <view className="row libraryLink" accessibility-role="button" accessibility-label="Quick Question"
             bindtap={() => call('companion.open').catch(() => notify('Quick Question needs the Windows desktop build.'))}>
-            <Icon name="search" color="#dedede" />
+            <Icon name="quick" color="#dedede" />
             <text className="rowTitle grow">Quick Question</text>
           </view>
           <view
@@ -1334,9 +1341,9 @@ export function Chat() {
             <text className="rowTitle grow">Local models</text>
             {models.transfer?.phase === 'running' ? (
               <Activity />
-            ) : (
-              <text className="rowHint">{Math.max(0, locals.length - 1)}</text>
-            )}
+            ) : locals.length > 1 ? (
+              <text className="rowHint">{locals.length - 1}</text>
+            ) : null}
           </view>
           {(archived || rows.current.some((t) => t.archived)) && (
             <view
@@ -1349,16 +1356,13 @@ export function Chat() {
               <text className="rowTitle">{archived ? 'Back to history' : 'Archived chats'}</text>
             </view>
           )}
-          <view className="row searchBox">
-            <Icon name="search" color={dark ? '#bcbcbc' : '#adbace'} />
-            <NativeInput
-              className="search grow"
-              placeholder={archived ? 'Search archive' : 'Search history'}
-              accessibility-label="Search history"
-              default-value={query || undefined}
-              bindinput={(e) => search(e.detail.value)}
-            />
-          </view>
+          <SearchField
+            rail
+            value={query}
+            change={search}
+            color={dark ? '#bcbcbc' : '#adbace'}
+            label={archived ? 'Search archive' : 'Search history'}
+          />
           <scroll-view className="grow" scroll-orientation="vertical">
             {['Pinned', 'Today', 'Earlier'].map((group) => {
               const list = matches.filter(
@@ -1434,21 +1438,26 @@ export function Chat() {
           </view>
         </view>
       )}
-      <view className="main grow">
+      <view className={width < 700 ? 'main grow narrow' : 'main grow'}>
         <view className="row top" bindlayoutchange={(event) => setWidth(event.detail.width)}>
           {collapsed && control('sidebar', 'Show history', () => collapse(false))}
+          {(library || settings) && (
+            <view
+              className="row backToChat"
+              accessibility-role="button"
+              accessibility-label="Back to chat"
+              bindtap={() => panel(false)}
+            >
+              <Icon name="back" color={ink} size={18} />
+              <text className="label">Back to chat</text>
+            </view>
+          )}
           <title-bar-view className="row dragTitle grow" moveable={true}>
-            <text className="barTitle grow" text-maxline="1">
-              {library
-                ? 'Knowledge base'
-                : settings
-                  ? cloudPage
-                    ? 'Agent Cloud'
-                    : 'Accounts & settings'
-                  : active.turns.length || active.title
-                    ? titleFor(active)
-                    : (agent?.name ?? 'Agent Desktop')}
-            </text>
+            {!library && !settings && (
+              <text className="barTitle grow" text-maxline="1">
+                {active.turns.length || active.title ? titleFor(active) : (agent?.name ?? 'Agent Desktop')}
+              </text>
+            )}
           </title-bar-view>
           {isSaved &&
             !library &&
@@ -1476,17 +1485,10 @@ export function Chat() {
             void call('theme', { paper: dark }).catch(() => notify('Theme could not be saved.'));
           })}
           {collapsed && !library && control('books', 'Knowledge base', browse)}
-          {library
-            ? control('close', 'Return to chat', () => showLibrary(false))
-            : (settings || collapsed) &&
-              control(
-                settings ? 'close' : 'accounts',
-                settings ? 'Close settings' : 'Accounts and settings',
-                () => {
-                  panel(!settings);
-                  if (!settings) detect();
-                },
-              )}
+          {collapsed && !settings && control('accounts', 'Accounts and settings', () => {
+            panel(true);
+            detect();
+          })}
           <WindowControls ink={ink} width={width} />
         </view>
         {actions && isSaved && !library && !settings && (
@@ -1521,14 +1523,17 @@ export function Chat() {
         ) : cloudPage ? (
           <scroll-view className="grow" scroll-orientation="vertical">
             <view className="column preferences">
-              <text className="hero">Hosted agents</text>
+              <view className="row">
+                <Icon name="cloud" size={30} color={accent} />
+                <text className="hero grow">Agent Cloud</text>
+              </view>
               <text className="sub">Create a coding workspace or pick up a task on your hub.</text>
-              <CloudPanel state={cloud} change={setCloud} choose={choose} />
+              <CloudPanel standalone state={cloud} change={setCloud} choose={choose} />
             </view>
           </scroll-view>
         ) : settings ? (
-          <scroll-view className="grow" scroll-orientation="vertical">
-            <view className="column preferences">
+          <>
+            <view className="column settingsNav">
               <view className="row settingsTabs">
                 {['Models', 'Preferences', 'Accounts'].map((name) => (
                   <view
@@ -1542,64 +1547,68 @@ export function Chat() {
                   </view>
                 ))}
               </view>
-              {page === 'Models' ? (
-                <ModelPanel models={models} choose={choose} compact={width < 700} accent={accent} />
-              ) : page === 'Preferences' ? (
-                <>
-                  <Preferences
-                    models={models}
-                    motion={motion}
-                    toggle={() => {
-                      void call('motion', { enabled: !motion })
-                        .then(() => animate(!motion))
-                        .catch(() => notify('Could not save motion preference.'));
-                    }}
-                  />
-                  <Retrieval enabled={rag} toggle={toggleRag} />
-                </>
-              ) : (
-                <view className="reveal">
-                  <view className="row">
-                    <text className="hero grow">Your agents</text>
-                    <Button
-                      label={checking ? 'Checking…' : 'Check again'}
-                      click={() => {
-                        if (!checking) detect();
+            </view>
+            <scroll-view key={page} className="grow" scroll-orientation="vertical">
+              <view className="column settingsContent">
+                {page === 'Models' ? (
+                  <ModelPanel models={models} choose={choose} compact={width < 700} accent={accent} />
+                ) : page === 'Preferences' ? (
+                  <>
+                    <Preferences
+                      models={models}
+                      motion={motion}
+                      toggle={() => {
+                        void call('motion', { enabled: !motion })
+                          .then(() => animate(!motion))
+                          .catch(() => notify('Could not save motion preference.'));
                       }}
                     />
-                  </view>
-                  <text className="sub">
-                    Desktop detection shows which apps are installed. To message a personal agent,
-                    connect its email address below.
-                  </text>
-                  {personal.map((a) => (
-                    <view className="row setting" key={a.id}>
-                      <Icon name={glyph(a.id)} color={ink} />
-                      <view className="grow">
-                        <text className="heading">
-                          {a.name} · {a.model}
-                        </text>
-                        <text className="hint">
-                          {state(a.id)} ·{' '}
-                          {(a.id === 'dot' ? mailbox?.dot : mailbox?.muse) || 'Email not set up'}
-                        </text>
-                      </view>
-                      <Button label="Open desk" click={() => choose(a.id)} />
+                    <Retrieval enabled={rag} toggle={toggleRag} />
+                  </>
+                ) : (
+                  <view className="reveal">
+                    <view className="row">
+                      <text className="hero grow">Your agents</text>
+                      <Button
+                        label={checking ? 'Checking…' : 'Check again'}
+                        click={() => {
+                          if (!checking) detect();
+                        }}
+                      />
                     </view>
-                  ))}
-                  <CloudPanel state={cloud} change={setCloud} choose={choose} />
-                  <MailSetup config={mailbox} change={setMailbox} />
-                  <text className="heading headingGap">Privacy</text>
-                  <text className="sub">
-                    Drafts, attachments and history stay in a plain text file on this PC. Switching
-                    agents keeps their drafts separate. Send emails the current message and its
-                    attachment to the displayed agent. A short instruction requests a reply by
-                    email.
-                  </text>
-                </view>
-              )}
-            </view>
-          </scroll-view>
+                    <text className="sub">
+                      Desktop detection shows which apps are installed. To message a personal agent,
+                      connect its email address below.
+                    </text>
+                    {personal.map((a) => (
+                      <view className="row setting" key={a.id}>
+                        <Icon name={glyph(a.id)} color={ink} />
+                        <view className="grow">
+                          <text className="heading">
+                            {a.name} · {a.model}
+                          </text>
+                          <text className="hint">
+                            {state(a.id)} ·{' '}
+                            {(a.id === 'dot' ? mailbox?.dot : mailbox?.muse) || 'Email not set up'}
+                          </text>
+                        </view>
+                        <Button label="Open desk" click={() => choose(a.id)} />
+                      </view>
+                    ))}
+                    <MailSetup config={mailbox} change={setMailbox} />
+                    <CloudPanel state={cloud} change={setCloud} choose={choose} />
+                    <text className="heading headingGap">Privacy</text>
+                    <text className="sub">
+                      Drafts, attachments and history stay in a plain text file on this PC. Switching
+                      agents keeps their drafts separate. Send emails the current message and its
+                      attachment to the displayed agent. A short instruction requests a reply by
+                      email.
+                    </text>
+                  </view>
+                )}
+              </view>
+            </scroll-view>
+          </>
         ) : (
           <>
             {active.archived && (
@@ -1722,7 +1731,7 @@ export function Chat() {
                         )}
                         <view className="row">
                           {!!a.text && !a.running && !speech && (
-                            <Button label="Read aloud" click={() => void talk(a.text)} />
+                            <Button icon="speaker" iconColor={ink} label="Read aloud" click={() => void talk(a.text)} />
                           )}
                           {!!a.text && control('copy', 'Copy response', () => copy(a.text))}
                           {!!a.text &&
@@ -1745,7 +1754,7 @@ export function Chat() {
                             a.agent.id === dest &&
                             !a.running &&
                             !a.error &&
-                            !!a.text && <Button label="Branch" click={() => branch(i, false)} />}
+                            !!a.text && <Button icon="branch" iconColor={ink} label="Branch" click={() => branch(i, false)} />}
                           {!busy &&
                             !active.archived &&
                             agent?.local &&
@@ -1794,14 +1803,7 @@ export function Chat() {
                 className="grow welcome reveal"
                 bindlayoutchange={(event) => setWelcomeHeight(event.detail.height)}
               >
-                {welcomeHeight >= 130 &&
-                  (dest === 'pi' ? (
-                    <view className="heliosWelcome">
-                      <Icon name="pi" size={welcomeHeight >= 205 ? 68 : 44} />
-                    </view>
-                  ) : (
-                    <DeskArt muse={muse} dark={dark} />
-                  ))}
+                {welcomeHeight >= 130 && <DeskArt muse={muse} dark={dark} helios={dest === 'pi'} />}
                 {welcomeHeight >= 66 && (
                   <text className={width < 620 ? 'hero compactHero' : 'hero'}>
                     {agent?.id === 'pi'
@@ -1912,10 +1914,6 @@ export function Chat() {
                   />
                   <view className={width < 710 ? 'row tools compact' : 'row tools'}>
                     {control('attach', 'Attach file', () => void attach())}
-                    {!speech && !expanded && loaded && (
-                      <Button label="Dictate" click={() => void talk()} />
-                    )}
-                    {width >= 710 && control('books', 'Add from knowledge base', browse)}
                     <view className="row switcher">
                       <view
                         className="row tab activeAgent"
@@ -1962,6 +1960,10 @@ export function Chat() {
                         </view>
                       )}
                     </view>
+                    {!speech && !expanded && loaded && (
+                      <Button icon="microphone" iconColor={ink} label="Dictate" click={() => void talk()} />
+                    )}
+                    {width >= 710 && control('books', 'Add from knowledge base', browse)}
                     <view className="grow" />
                     {(!expanded || width >= 760) &&
                       width >= 650 &&

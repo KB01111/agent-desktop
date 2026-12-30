@@ -73,6 +73,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     bool busy, selecting, returnAfterAnswer;
     bool pinned;
     TextBox partialAnswer;
+    Control invalidField;
     System.Windows.Forms.NotifyIcon tray;
     static System.Diagnostics.Process host;
     static volatile bool exiting;
@@ -91,9 +92,19 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     void Notice(string text)
     {
         var notice = Get<TextBlock>("Notice");
+        invalidField = null;
+        notice.Foreground = (Brush)panel.Resources["Accent"];
         notice.Text = text;
         Visible("Notice", !String.IsNullOrEmpty(text));
         Announce(notice);
+    }
+    void Invalid(Control field, string message)
+    {
+        Notice(message);
+        invalidField = field;
+        Get<TextBlock>("Notice").Foreground = (Brush)panel.Resources["Warning"];
+        field.BringIntoView();
+        field.Focus();
     }
     static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = 32000000 }; }
     static void Write(object obj)
@@ -257,6 +268,9 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         secret = Get<PasswordBox>("Secret");
         endpoint = Get<TextBox>("Endpoint");
         model = Get<TextBox>("Model");
+        endpoint.TextChanged += (s, e) => { if (invalidField == endpoint) Notice(null); };
+        model.TextChanged += (s, e) => { if (invalidField == model) Notice(null); };
+        secret.PasswordChanged += (s, e) => { if (invalidField == secret) Notice(null); };
         vendor.ItemsSource = Providers.Keys;
         vendor.SelectionChanged += (s, e) =>
         {
@@ -333,7 +347,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         });
         Click("Local", ToggleLocal);
         Click("NewChat", Reset);
-        Click("Configure", () => Settings(true));
+        Click("Configure", () => Settings(!Get<StackPanel>("Settings").IsVisible));
         Click("Back", () => Settings(false));
         Click("Save", Save);
         Click("Saved", () => ProfileMenu(false));
@@ -384,8 +398,9 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             panel.Top = work.Top * scale.M22 + offset;
             panel.MaxHeight = work.Height * scale.M22 - offset;
             Visible("ShortcutBadge", panel.Width >= 430);
-            Visible("ShareLabel", panel.Width >= 490);
-            Visible("LocalLabel", panel.Width >= 530);
+            Visible("ShareLabel", panel.Width >= 505);
+            Visible("LocalLabel", panel.Width >= 580);
+            Visible("ActionLabel", panel.Width >= 445);
         }
         panel.Show(); panel.Activate(); SetForegroundWindow(handle);
         if (!Get<StackPanel>("Settings").IsVisible) { question.Focus(); Keyboard.Focus(question); }
@@ -412,22 +427,22 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         var p = profiles.At(index);
         return p.vendor + " · " + p.model + " · " + p.url;
     }
-    void ShowSelection(string button, string label)
+    void ShowSelection(string button, string title, string value)
     {
-        Btn(button).Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 500 };
-        AutomationProperties.SetName(Btn(button), label);
+        Get<TextBlock>(button + "Label").Text = value;
+        AutomationProperties.SetName(Btn(button), title + " · " + value);
     }
     void SelectVision(int index)
     {
         vision = index;
-        ShowSelection("Vision", "Freefall ▾   " + (index < 0 ? "Use chat profile" : Caption(index)));
+        ShowSelection("Vision", "Freefall", index < 0 ? "Use chat profile" : Caption(index));
     }
     void Edit(int index)
     {
         editing = index;
         var p = profiles.At(index);
-        ShowSelection("Saved", "Chat profile ▾   " + (p == null ? "New profile" : Caption(index)));
-        Btn("Forget").IsEnabled = p != null;
+        ShowSelection("Saved", "Chat profile", p == null ? "New profile" : Caption(index));
+        Visible("Forget", p != null);
         vendor.SelectedItem = p == null ? "openai" : p.vendor;
         endpoint.Text = p == null ? Providers["openai"] : p.url;
         model.Text = p == null ? "" : p.model;
@@ -479,7 +494,14 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             SelectVision(profiles.vision);
         }
         Visible("SettingsScroll", open); Visible("Composer", !open);
-        if (open) Get<ScrollViewer>("SettingsScroll").ScrollToTop();
+        Btn("Configure").Background = open ? (Brush)panel.Resources["Selection"] : Brushes.Transparent;
+        Btn("Configure").ToolTip = open ? "Close provider settings (Esc)" : "API provider settings";
+        AutomationProperties.SetName(Btn("Configure"), (string)Btn("Configure").ToolTip);
+        if (open)
+        {
+            Get<ScrollViewer>("SettingsScroll").ScrollToTop();
+            Btn("Saved").Focus();
+        }
         Visible("Answers", !open && Get<StackPanel>("Messages").Children.Count > 0);
         Notice(null);
         if (!open) question.Focus();
@@ -491,15 +513,23 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         var original = profiles.At(editing);
         if (key == "" && original != null && original.url == url && original.vendor == (string)vendor.SelectedItem) key = original.key;
         Uri uri;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) { Notice("Enter a valid endpoint."); return; }
-        bool local = uri.Host == "localhost" || uri.Host == "127.0.0.1" || uri.Host == "[::1]";
-        if (
-           !(uri.Scheme == "https" || (uri.Scheme == "http" && local)) ||
-           uri.UserInfo != "" || uri.Query != "" || uri.Fragment != "" ||
-           !System.Text.RegularExpressions.Regex.IsMatch(model.Text.Trim(), @"^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,180}$") ||
-           !(local && key == "") && !System.Text.RegularExpressions.Regex.IsMatch(key, @"^[!-~]{1,4096}$"))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri))
         {
-            Notice("Enter a valid model, key and HTTPS endpoint. HTTP is allowed on localhost."); return;
+            Invalid(endpoint, "Enter the full endpoint URL, including https://."); return;
+        }
+        bool local = uri.Host == "localhost" || uri.Host == "127.0.0.1" || uri.Host == "[::1]";
+        if (!(uri.Scheme == "https" || (uri.Scheme == "http" && local)) ||
+            uri.UserInfo != "" || uri.Query != "" || uri.Fragment != "")
+        {
+            Invalid(endpoint, "Use HTTPS without credentials, a query or a fragment. HTTP is allowed on localhost."); return;
+        }
+        if (!System.Text.RegularExpressions.Regex.IsMatch(model.Text.Trim(), @"^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,180}$"))
+        {
+            Invalid(model, "Enter a valid model ID from your provider, without spaces."); return;
+        }
+        if (!(local && key == "") && !System.Text.RegularExpressions.Regex.IsMatch(key, @"^[!-~]{1,4096}$"))
+        {
+            Invalid(secret, key == "" ? "Enter the API key for this provider." : "Check the API key for spaces or invalid characters."); return;
         }
         try
         {
@@ -521,12 +551,20 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         var menu = new ContextMenu
         {
             PlacementTarget = Btn(name), Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
-            Background = (Brush)panel.Resources["Surface"], BorderBrush = (Brush)panel.Resources["Edge"],
-            FontFamily = panel.FontFamily, FontSize = 14, Padding = new Thickness(4)
+            Template = (ControlTemplate)panel.Resources["MenuSurface"],
+            FontFamily = panel.FontFamily, FontSize = 14,
+            MinWidth = Btn(name).ActualWidth,
+            MaxWidth = panel.Width - 48, MaxHeight = Math.Min(360, panel.MaxHeight)
         };
+        int current = name == "Mode" ? Array.IndexOf(items, mode) :
+            name == "Saved" ? editing + 1 : name == "Vision" ? vision + 1 : -1;
         foreach (string value in items)
         {
-            var item = new MenuItem { Header = Label(value), Style = (Style)panel.Resources["Choice"] };
+            string label = Label(value);
+            var item = new MenuItem { Header = label, Style = (Style)panel.Resources["Choice"],
+                IsChecked = menu.Items.Count == current };
+            AutomationProperties.SetName(item, label);
+            if (label.Length > 42) item.ToolTip = label;
             item.Click += (s, e) => select(value);
             menu.Items.Add(item);
         }
@@ -565,19 +603,23 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     }
     void Refresh()
     {
-        if (Local) FindMatches();
         bool empty = question.Text.Trim().Length == 0;
         Visible("Hint", question.Text.Length == 0);
         string hint = Local ? "Find apps and files" : mode == "Search" ? "Search the web" : mode == "Live" || mode == "Preview" ? "Describe a computer task" :
             Get<StackPanel>("Messages").Children.Count == 0 ? "Ask anything" : "Ask a follow-up";
         Get<TextBlock>("Hint").Text = hint;
         AutomationProperties.SetName(question, hint);
-        Btn("Send").Content = busy ? "\uE71A" : Local ? "\uE72A" : empty && CanAttach ? "\uE722" : "\uE898";
-        string title = busy ? "Stop" : Local ? "Open selected result" : empty && CanAttach ? "Select an area" : "Send";
-        Btn("Send").ToolTip = title;
+        bool capture = empty && CanAttach;
+        Get<TextBlock>("ActionIcon").Text = busy ? "\uE71A" : Local ? "\uE72A" : capture ? "\uE722" : "\uE898";
+        string title = busy ? "Stop" : Local ? "Open selected result" : capture ? "Select an area" : "Send";
+        Get<TextBlock>("ActionLabel").Text = Local ? "Open" : capture && !busy ? "Snip" : title;
+        Btn("Send").ToolTip = busy || capture ? title : Local ? "Open selected result (Enter)" : "Send (Enter) · New line (Shift+Enter)";
         AutomationProperties.SetName(Btn("Send"), title);
+        if (Local) FindMatches();
         Btn("Send").IsEnabled = Local ? results.Count > 0 : busy || !empty || CanAttach;
-        Btn("Mode").Content = Local ? "‹  Back to chat" : mode + "  ▾";
+        Get<TextBlock>("ModeLabel").Text = Local ? "‹  Back to chat" : mode;
+        Visible("ModeCaret", !Local);
+        AutomationProperties.SetName(Btn("Mode"), Local ? "Back to chat" : Label(mode));
         Btn("Mode").ToolTip = Local ? "Back to chat (Esc)" : "Choose a model or task";
         Visible("Local", !Local);
         Btn("Local").IsEnabled = !busy;
@@ -774,14 +816,21 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             if (follow) scroll.ScrollToEnd();
             return;
         }
+        // Keep the passage under the reader's eyes when the final response
+        // replaces streamed text and inserts the prompt above it.
+        bool streamed = partialAnswer != null && scroll.ScrollableHeight > 0;
+        bool following = streamed && scroll.ScrollableHeight - scroll.VerticalOffset < 4;
+        double readingOffset = streamed ? scroll.VerticalOffset - partialAnswer.TranslatePoint(new Point(), list).Y : 0;
         ClearPartial();
         busy = false;
         CloseApproval();
         if (returnAfterAnswer) Show();
         if (!String.IsNullOrEmpty(reply.error)) { Notice(reply.error); Refresh(); return; }
         Notice(null);
+        var turn = new StackPanel();
+        list.Children.Add(turn);
         var prompt = new TextBlock { Text = question.Text, TextWrapping = TextWrapping.Wrap, FontSize = 15 };
-        list.Children.Add(new Border
+        turn.Children.Add(new Border
         {
             Child = prompt,
             CornerRadius = new CornerRadius(10, 3, 10, 10),
@@ -791,14 +840,38 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             Padding = new Thickness(14, 9, 14, 9)
         });
         var answer = Paragraph(reply.text);
-        list.Children.Add(answer);
-        var copy = new Button { Content = "Copy answer", HorizontalAlignment = HorizontalAlignment.Left,
-            FontSize = 12, Margin = new Thickness(0,0,0,6), ToolTip = "Copy this answer to the clipboard" };
+        var heading = new DockPanel { Margin = new Thickness(2, 0, 0, 0) };
+        var copy = new Button { Content = "Copy", Padding = new Thickness(8, 3, 8, 3),
+            MinHeight = 26, MinWidth = 62, FontSize = 12, ToolTip = "Copy this answer to the clipboard" };
+        AutomationProperties.SetName(copy, "Copy answer");
+        AutomationProperties.SetLiveSetting(copy, AutomationLiveSetting.Polite);
+        var resetCopy = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        resetCopy.Tick += (s, e) => {
+            resetCopy.Stop();
+            copy.Content = "Copy";
+            AutomationProperties.SetName(copy, "Copy answer");
+        };
         copy.Click += (s, e) => {
-            try { Clipboard.SetText(answer.Text); Notice("Answer copied."); }
+            try
+            {
+                Clipboard.SetText(answer.Text);
+                copy.Content = "Copied";
+                AutomationProperties.SetName(copy, "Answer copied");
+                Announce(copy);
+                resetCopy.Stop();
+                resetCopy.Start();
+            }
             catch (ExternalException) { Notice("Clipboard busy. Try copying again."); }
         };
-        list.Children.Add(copy);
+        DockPanel.SetDock(copy, Dock.Right);
+        heading.Children.Add(copy);
+        heading.Children.Add(new TextBlock {
+            Text = mode == "API key" && account != null ? account.model : mode,
+            TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.SemiBold, FontSize = 13,
+            Foreground = (Brush)panel.Resources["Accent"], VerticalAlignment = VerticalAlignment.Center
+        });
+        turn.Children.Add(heading);
+        turn.Children.Add(answer);
         if (reply.cards != null) foreach (var card in reply.cards)
         {
             Uri uri;
@@ -813,7 +886,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
                 catch { Notice("Could not open this link."); }
             };
             content.Children.Add(link);
-            list.Children.Add(new Border
+            turn.Children.Add(new Border
             {
                 Child = content,
                 CornerRadius = new CornerRadius(10),
@@ -824,17 +897,26 @@ partial class Launcher : System.Windows.Forms.IWin32Window
                 Margin = new Thickness(0, 4, 0, 4)
             });
         }
-        while (list.Children.Count > 42) list.Children.RemoveAt(0);
+        // Evict whole turns so a label, link or copy button never outlives its answer.
+        while (list.Children.Count > 14) list.Children.RemoveAt(0);
         Visible("Answers", true); question.Clear(); Refresh();
         scroll.UpdateLayout();
-        scroll.ScrollToVerticalOffset(Math.Max(0, answer.TranslatePoint(new Point(), list).Y - Math.Min(65, prompt.ActualHeight + 32)));
+        double answerTop = answer.TranslatePoint(new Point(), list).Y;
+        if (following) scroll.ScrollToEnd();
+        else if (streamed && readingOffset >= 0) scroll.ScrollToVerticalOffset(answerTop + readingOffset);
+        else if (!streamed)
+        {
+            // Show the entire question, or start at the answer heading for a long prompt.
+            var start = prompt.ActualHeight <= scroll.ViewportHeight / 3 ? (FrameworkElement)turn : heading;
+            scroll.ScrollToVerticalOffset(start.TranslatePoint(new Point(), list).Y);
+        }
         AutomationProperties.SetName(scroll, reply.text);
         Announce(scroll);
         if (panel.IsActive) question.Focus();
     }
     TextBox Paragraph(string text)
     {
-        return new TextBox
+        var paragraph = new TextBox
         {
             Text = text,
             IsReadOnly = true,
@@ -845,5 +927,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             TextWrapping = TextWrapping.Wrap,
             IsReadOnlyCaretVisible = false
         };
+        TextBlock.SetLineHeight(paragraph, 24);
+        return paragraph;
     }
 }
