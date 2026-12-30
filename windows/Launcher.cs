@@ -819,8 +819,9 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         // Keep the passage under the reader's eyes when the final response
         // replaces streamed text and inserts the prompt above it.
         bool streamed = partialAnswer != null && scroll.ScrollableHeight > 0;
-        bool following = streamed && scroll.ScrollableHeight - scroll.VerticalOffset < 4;
-        double readingOffset = streamed ? scroll.VerticalOffset - partialAnswer.TranslatePoint(new Point(), list).Y : 0;
+        double originalOffset = scroll.VerticalOffset;
+        bool following = streamed && scroll.ScrollableHeight - originalOffset < 4;
+        double readingOffset = streamed ? originalOffset - partialAnswer.TranslatePoint(new Point(), list).Y : 0;
         ClearPartial();
         busy = false;
         CloseApproval();
@@ -898,12 +899,18 @@ partial class Launcher : System.Windows.Forms.IWin32Window
             });
         }
         // Evict whole turns so a label, link or copy button never outlives its answer.
-        while (list.Children.Count > 14) list.Children.RemoveAt(0);
+        double evictedHeight = 0;
+        while (list.Children.Count > 14)
+        {
+            evictedHeight += list.Children[0].RenderSize.Height;
+            list.Children.RemoveAt(0);
+        }
         Visible("Answers", true); question.Clear(); Refresh();
         scroll.UpdateLayout();
         double answerTop = answer.TranslatePoint(new Point(), list).Y;
         if (following) scroll.ScrollToEnd();
         else if (streamed && readingOffset >= 0) scroll.ScrollToVerticalOffset(answerTop + readingOffset);
+        else if (streamed && evictedHeight > 0) scroll.ScrollToVerticalOffset(Math.Max(0, originalOffset - evictedHeight));
         else if (!streamed)
         {
             // Show the entire question, or start at the answer heading for a long prompt.
