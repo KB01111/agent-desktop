@@ -37,10 +37,10 @@ $info.RedirectStandardInput = $true
 $info.RedirectStandardOutput = $true
 $info.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
 $proc = [Diagnostics.Process]::Start($info)
-function Find-Control([string]$Name) {
+function Find-Control([string]$Name, [switch]$Optional) {
   $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,$Name)
   $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
-  if (!$control) {throw "Missing $Name"}
+  if (!$control -and !$Optional) {throw "Missing $Name"}
   return $control
 }
 function Invoke-Control([string]$Name) {
@@ -258,6 +258,18 @@ public class TestApproval {
   }
   Open-WithFixture
   Invoke-Control Attachment
+  $preview = Find-Control Attachment -Optional
+  if ($preview -and !$preview.Current.IsOffscreen) {throw 'Attachment preview remained after removal'}
+  $box = (Find-Control Question).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+  $box.SetValue('Text only after removing the attachment')
+  Invoke-Control Send
+  $removed = Read-Request
+  if ($removed.text -ne 'Text only after removing the attachment' -or $null -ne $removed.image -or $null -ne $removed.context) {
+    throw 'Expected a text-only request after removing the attachment'
+  }
+  $proc.StandardInput.WriteLine((@{id=$removed.id;text='Text-only answer'} | ConvertTo-Json -Compress))
+  for ($i=0; $i -lt 40 -and (Find-Control Send).Current.Name -eq 'Stop'; $i++) {Start-Sleep -Milliseconds 100}
+  if ((Find-Control Answers).Current.Name -ne 'Text-only answer') {throw 'Text-only answer did not render'}
   if ($Keyboard) {
     $keys = switch ((Find-Control Shortcut).Current.Name) {
       'Alt + Space' { '% ' }

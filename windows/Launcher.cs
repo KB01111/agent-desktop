@@ -72,7 +72,8 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     BitmapSource image;
     string autoFile, encoded;
     bool autoWindow, capturing;
-    int captureVersion, captureWorker;
+    int captureVersion;
+    readonly HashSet<IntPtr> captureWorkers = new HashSet<IntPtr>();
     readonly System.Windows.Threading.DispatcherTimer captureTimeout =
         new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
     bool busy, selecting, returnAfterAnswer;
@@ -402,7 +403,8 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         }
         panel.Show(); panel.Activate(); SetForegroundWindow(handle);
         if (!Get<StackPanel>("Settings").IsVisible) { question.Focus(); Keyboard.Focus(question); }
-        if (summon && opening && autoWindow && !busy && CanAttach && !Get<StackPanel>("Settings").IsVisible)
+        if (summon && opening && autoWindow && !busy && !capturing && context == null &&
+            CanAttach && !Get<StackPanel>("Settings").IsVisible)
             CaptureWindow();
     }
     void Dismiss()
@@ -638,7 +640,9 @@ partial class Launcher : System.Windows.Forms.IWin32Window
     {
         Detach();
         IntPtr source = target;
-        if (source == IntPtr.Zero || source == handle || Interlocked.Exchange(ref captureWorker, 1) != 0)
+        // PrintWindow may outlive the preview timeout. Avoid retrying that window
+        // until its worker returns, while allowing a different window to be captured.
+        if (source == IntPtr.Zero || source == handle || !captureWorkers.Add(source))
         {
             CaptureFailed();
             return;
@@ -660,8 +664,8 @@ partial class Launcher : System.Windows.Forms.IWin32Window
                 png = Capture.Encode(frame);
             }
             catch (Exception) { frame = null; }
-            finally { Interlocked.Exchange(ref captureWorker, 0); }
             panel.Dispatcher.BeginInvoke(new Action(() => {
+                captureWorkers.Remove(source);
                 if (version != captureVersion) return;
                 captureTimeout.Stop();
                 capturing = false;
@@ -872,7 +876,7 @@ partial class Launcher : System.Windows.Forms.IWin32Window
         ClearPartial();
         busy = false;
         CloseApproval();
-        if (returnAfterAnswer) Show();
+        if (returnAfterAnswer) Show(false);
         if (!String.IsNullOrEmpty(reply.error)) { Notice(reply.error); Refresh(); return; }
         Notice(null);
         var prompt = new TextBlock { Text = question.Text, TextWrapping = TextWrapping.Wrap, FontSize = 15 };
